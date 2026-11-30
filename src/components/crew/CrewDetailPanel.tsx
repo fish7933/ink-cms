@@ -609,17 +609,29 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
 
   const cancelSeaServiceBulkEdit = () => { setSeaServiceBulkEditMode(false); setSeaServiceBulkEdits({}); };
 
+  // 입력칸은 controlled Input이라 빈 값도 ''(빈 문자열)로 들고 있어야 하지만, DB 컬럼
+  // 중 rank_grade(체크 제약: 특정 값 또는 NULL만 허용, ''은 위반)·sign_off_date(date
+  // 타입이라 ''은 "invalid input syntax" 오류)·sign_off_reason_id(uuid 타입, 마찬가지)는
+  // 비어 있으면 반드시 null로 보내야 한다 — 그대로 보내 저장이 실패하던 버그 수정.
+  const sanitizeSeaServiceEdit = (edits: Partial<SeaServiceRecord>): Partial<SeaServiceRecord> => ({
+    ...edits,
+    rank_grade: edits.rank_grade || null,
+    sign_off_date: edits.sign_off_date || null,
+    sign_off_reason_id: edits.sign_off_reason_id || null,
+  });
+
   const saveSeaServiceBulkEdit = async () => {
     setSeaServiceBulkSaving(true);
     try {
-      await Promise.all(Object.entries(seaServiceBulkEdits).map(([recordId, edits]) => updateSeaServiceRecord(recordId, edits)));
+      await Promise.all(Object.entries(seaServiceBulkEdits).map(([recordId, edits]) => updateSeaServiceRecord(recordId, sanitizeSeaServiceEdit(edits))));
       toast({ title: t('승선 경력 일괄 수정 완료') });
       setSeaServiceBulkEditMode(false);
       setSeaServiceBulkEdits({});
       await loadExtendedRecords(id!);
     } catch (e) {
       console.error(e);
-      toast({ title: t('일괄 수정 실패'), variant: 'destructive' });
+      const description = e instanceof Error ? e.message : undefined;
+      toast({ title: t('일괄 수정 실패'), description, variant: 'destructive' });
     } finally {
       setSeaServiceBulkSaving(false);
     }
