@@ -25,6 +25,36 @@ export const msg = {
         { shipOwnerName, fleetOwnerName, ns: 'messages' },
       ),
     supervisedPostings: (count: number) => i18n.t('담당 선박 {{count}}척의 구인 공고를 관리하세요', { count, ns: 'messages' }),
+    // 선박 삭제 시 다른 테이블(급여내역/계약/승선기록 등)이 참조 중이면 DB가 외래키 위반(23503)으로
+    // 거부하는데, 그동안 이 에러를 아무 데서도 안 잡아서 사용자에게는 "그냥 안 됨"으로만 보였다.
+    // Postgres 에러 메시지에서 참조 중인 테이블명을 뽑아 사람이 이해할 수 있는 이유로 바꿔준다.
+    deleteError: (error: unknown): string => {
+      const FK_TABLE_LABELS: Record<string, string> = {
+        crew_payroll_periods: i18n.t('선원 급여 내역', { ns: 'messages' }),
+        crew_payslips: i18n.t('선원 급여 내역', { ns: 'messages' }),
+        management_fee_periods: i18n.t('관리비 내역', { ns: 'messages' }),
+        management_fee_lines: i18n.t('관리비 내역', { ns: 'messages' }),
+        crew_contracts: i18n.t('선원 계약', { ns: 'messages' }),
+        crew_embarkation_records: i18n.t('승선 기록', { ns: 'messages' }),
+        sea_service_records: i18n.t('승선 경력', { ns: 'messages' }),
+        crew_rotation_plans: i18n.t('교대 계획', { ns: 'messages' }),
+        crew_rotation_assignments: i18n.t('교대 계획', { ns: 'messages' }),
+        crew_dispatch_orders: i18n.t('승진/강등 발령', { ns: 'messages' }),
+        ship_salary_assignments: i18n.t('급여 템플릿 배정', { ns: 'messages' }),
+        job_postings: i18n.t('구인 공고', { ns: 'messages' }),
+        management_fee_invoices: i18n.t('관리비 청구서', { ns: 'messages' }),
+      };
+      const pg = error as { code?: string; details?: string; message?: string } | null;
+      if (pg?.code === '23503') {
+        const table = pg.details?.match(/is still referenced from table "([^"]+)"/)?.[1];
+        const label = table ? (FK_TABLE_LABELS[table] || table) : i18n.t('다른 데이터', { ns: 'messages' });
+        return i18n.t(
+          '이 선박은 {{label}}이(가) 이미 있어 삭제할 수 없습니다. 선박을 삭제하는 대신 "비활성화"를 이용해주세요.',
+          { label, ns: 'messages' },
+        );
+      }
+      return i18n.t('선박 삭제 중 오류가 발생했습니다.', { ns: 'messages' }) + (pg?.message ? `\n(${pg.message})` : '');
+    },
   },
 
   approval: {

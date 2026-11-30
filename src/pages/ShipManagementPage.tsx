@@ -421,10 +421,15 @@ export default function ShipManagementPage() {
 
   const handleDelete = async (id: string) => {
     if (confirm(t('이 선박을 삭제하시겠습니까?'))) {
-      await deleteShip(id);
-      await loadData();
-      setSelectedShipIds(prev => prev.filter(shipId => shipId !== id));
-      window.dispatchEvent(new CustomEvent('ship-data-changed'));
+      try {
+        await deleteShip(id);
+        await loadData();
+        setSelectedShipIds(prev => prev.filter(shipId => shipId !== id));
+        window.dispatchEvent(new CustomEvent('ship-data-changed'));
+      } catch (error) {
+        console.error('Error deleting ship:', error);
+        alert(msg.ship.deleteError(error));
+      }
     }
   };
 
@@ -450,7 +455,7 @@ export default function ShipManagementPage() {
         window.dispatchEvent(new CustomEvent('ship-data-changed'));
       } catch (error) {
         console.error('Error deleting ships:', error);
-        alert(t('선박 삭제 중 오류가 발생했습니다.'));
+        alert(msg.ship.deleteError(error));
       }
     }
   };
