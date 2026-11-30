@@ -647,15 +647,23 @@ export const crewService = {
 
   // 삭제 선원 리스트에서의 영구 삭제 — 관련 테이블 먼저 정리(FK 제약 해제) 후 crew_members 삭제.
   // 시스템관리자 이상만 호출할 수 있도록 화면에서 제한해야 한다.
+  //
+  // crew_members를 참조하는 테이블 대부분(crew_contracts/crew_embarkation_records/
+  // sea_service_records/crew_evaluations/training_records/medical_records/salary_history 등,
+  // information_schema로 실제 제약 확인함, 2026-11-30)은 ON DELETE CASCADE라 crew_members를
+  // 지우면 자동으로 같이 정리된다. 다만 crew_payslips·crew_sick_pay_records는 NO ACTION(= 먼저
+  // 지우지 않으면 FK 위반으로 거부)이라 이 둘만 미리 지워야 한다 — 바로 이게 "선택 영구삭제"가
+  // 항상 실패하던 원인이었음(이전 코드는 이미 존재하지도 않는 contracts/allotments 테이블을
+  // 지우려다 조용히 실패하고 있었고, 정작 막고 있는 이 두 테이블은 건드리지 않았다).
+  // crew_rotation_assignments(on_crew_id/off_crew_id)는 SET NULL이라 행을 직접 지우면 그
+  // 배정 레코드의 다른 한쪽(삭제 대상이 아닌 선원)의 승선/하선 이력까지 같이 사라지므로 건드리지
+  // 않는다 — FK가 알아서 null로 바꿔준다.
   async permanentlyDelete(ids: string[]): Promise<{ error?: string }> {
-    await supabase.from('crew_rotation_assignments').delete().in('on_crew_id', ids);
-    await supabase.from('crew_rotation_assignments').delete().in('off_crew_id', ids);
-    await supabase.from('crew_status_history').delete().in('crew_member_id', ids);
-    await supabase.from('crew_embarkation_records').delete().in('crew_member_id', ids);
+    await supabase.from('crew_payslips').delete().in('crew_member_id', ids);
+    await supabase.from('crew_sick_pay_records').delete().in('crew_member_id', ids);
+    // FK 제약은 없지만 과거 데이터가 남아있을 수 있는 레거시 테이블 방어적 정리.
     await supabase.from('crew_certificates').delete().in('crew_id', ids);
     await supabase.from('crew_appointments').delete().in('crew_id', ids);
-    await supabase.from('allotments').delete().in('crew_member_id', ids);
-    await supabase.from('contracts').delete().in('crew_member_id', ids);
 
     const { error } = await supabase.from('crew_members').delete().in('id', ids);
     if (error) { console.error('Error permanently deleting crew members:', error); return { error: error.message }; }
