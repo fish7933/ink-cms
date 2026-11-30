@@ -51,6 +51,8 @@ type RotationApprovalWithPlan = ApprovalRequestWithDetails & {
 type ContractApprovalWithContract = ApprovalRequestWithDetails & {
   crew_name?: string; rank_code?: string; rank_grade?: string | null; ship_name?: string;
   owner_name?: string; fleet_name?: string;
+  contract_number?: string; start_date?: string; end_date?: string; duration_months?: number | null;
+  salary_amount?: number | null; salary_currency?: string | null; nationality?: string | null;
 };
 type DispatchApprovalWithOrder = ApprovalRequestWithDetails & {
   crew_name?: string; dispatch_type?: 'promotion' | 'demotion';
@@ -425,7 +427,7 @@ export default function DispatchApprovalInboxPage() {
       const { data: contracts, error } = await supabase
         .from('crew_contracts')
         .select(`
-          id, rank,
+          id, rank, contract_number, start_date, end_date, duration_months, salary_amount, salary_currency, nationality,
           crew_members:crew_member_id(name, current_grade, ranks:rank_id(rank_code)),
           ships:ship_id(name),
           owner:companies!owner_id(name),
@@ -450,6 +452,13 @@ export default function DispatchApprovalInboxPage() {
             ship_name: (ship?.name as string) || '-',
             owner_name: (owner?.name as string) || '',
             fleet_name: (fleet?.name as string) || '',
+            contract_number: (c?.contract_number as string) || '',
+            start_date: (c?.start_date as string) || '',
+            end_date: (c?.end_date as string) || '',
+            duration_months: (c?.duration_months as number | null) ?? null,
+            salary_amount: (c?.salary_amount as number | null) ?? null,
+            salary_currency: (c?.salary_currency as string | null) ?? null,
+            nationality: (c?.nationality as string | null) ?? null,
           };
         })
         .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
@@ -929,6 +938,26 @@ export default function DispatchApprovalInboxPage() {
     </div>
   );
 
+  // 계약 결재 대상 확인/처리 화면에 계약 기간/번호/급여 등 실제 내용을 보여준다 — 그동안
+  // 제목(직급+이름)/설명(결재선) 외에 아무 내용도 없이 결재 진행상황만 보이던 문제 수정.
+  const renderContractSummary = () => {
+    if (!selectedContract) return null;
+    return (
+      <div className="mb-4 text-xs space-y-1.5 rounded-md border bg-gray-50/60 p-3">
+        {selectedContract.contract_number && (
+          <div><span className="text-gray-400">{t('계약번호')}</span> {selectedContract.contract_number}</div>
+        )}
+        <div><span className="text-gray-400">{t('계약기간')}</span> {selectedContract.start_date || '-'} ~ {selectedContract.end_date || '-'}{selectedContract.duration_months ? ` (${selectedContract.duration_months}${t('개월')})` : ''}</div>
+        {selectedContract.nationality && (
+          <div><span className="text-gray-400">{t('국적')}</span> {selectedContract.nationality}</div>
+        )}
+        {selectedContract.salary_amount != null && (
+          <div><span className="text-gray-400">{t('급여')}</span> {selectedContract.salary_amount.toLocaleString()} {selectedContract.salary_currency || ''}</div>
+        )}
+      </div>
+    );
+  };
+
   // 배승 결재 대상 확인/처리 화면에 최소한 보여야 하는 교대 배정 요약 (직급순 정렬).
   const renderRotationAssignmentSummary = () => {
     if (!selectedRotation) return null;
@@ -1282,6 +1311,7 @@ export default function DispatchApprovalInboxPage() {
             t('결재선: {{name}} · {{hierarchy}}', { name: selectedContract.approval_line.name, hierarchy: hierarchyLabel(selectedContract.owner_name, selectedContract.fleet_name, selectedContract.ship_name) }),
             contractComment, setContractComment, contractAction, contractProcessing,
             () => { setContractViewMode('list'); setSelectedContract(null); setContractAction(null); setContractForce(false); }, handleContractAction, contractForce,
+            renderContractSummary(),
           ) : (
             <div className="space-y-4">
               {renderFilterBar(contractFilter, setContractFilter)}
@@ -1312,6 +1342,7 @@ export default function DispatchApprovalInboxPage() {
             `${hierarchyLabel(selectedContract?.owner_name, selectedContract?.fleet_name, selectedContract?.ship_name)} · ${t('요청자: {{name}}', { name: selectedContract?.requester_name || '' })}`,
             !!selectedContract && selectedContract.status !== 'pending' && (selectedContract.requester_id === currentUserId || isAdmin) && permissions.canDelete,
             () => selectedContract && handleDeleteContract(selectedContract),
+            renderContractSummary(),
           )}
         </TabsContent>
 
