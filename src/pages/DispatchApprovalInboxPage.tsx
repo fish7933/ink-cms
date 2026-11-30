@@ -52,7 +52,8 @@ type ContractApprovalWithContract = ApprovalRequestWithDetails & {
   crew_name?: string; rank_code?: string; rank_grade?: string | null; ship_name?: string;
   owner_name?: string; fleet_name?: string;
   contract_number?: string; start_date?: string; end_date?: string; duration_months?: number | null;
-  salary_amount?: number | null; salary_currency?: string | null; salary_template_name?: string | null; nationality?: string | null;
+  salary_amount?: number | null; salary_currency?: string | null; nationality?: string | null;
+  salary_breakdown?: { name: string; order: number; amount: number }[];
 };
 type DispatchApprovalWithOrder = ApprovalRequestWithDetails & {
   crew_name?: string; dispatch_type?: 'promotion' | 'demotion';
@@ -428,7 +429,7 @@ export default function DispatchApprovalInboxPage() {
         .from('crew_contracts')
         .select(`
           id, rank, crew_member_id, ship_id, contract_number, start_date, end_date, duration_months, salary_amount, salary_currency, nationality,
-          crew_members:crew_member_id(name, current_grade, ranks:rank_id(rank_code)),
+          crew_members:crew_member_id(name, current_grade, ranks:rank_id(rank_code, name)),
           ships:ship_id(name),
           owner:companies!owner_id(name),
           fleet:fleets!fleet_id(name)
@@ -453,11 +454,18 @@ export default function DispatchApprovalInboxPage() {
         const existing = embarkByKey.get(key);
         if (!existing || e.status === 'active') embarkByKey.set(key, { rank_grade: e.rank_grade, salary_template_id: e.salary_template_id });
       }
+
+      // 급여 템플릿명이 아니라, 그 직급(등급)에 실제로 적용되는 급여 상세(항목별 금액)를
+      // 보여줘야 하므로(사용자 요청), 관련 템플릿들의 전체 항목 + 항목명(salary_components)을
+      // 한 번에 불러와 아래에서 계약별로 해당 직급명+등급에 맞는 행만 걸러낸다.
       const templateIds = [...new Set([...embarkByKey.values()].map(v => v.salary_template_id).filter((id): id is string => !!id))];
-      const { data: templates } = templateIds.length > 0
-        ? await supabase.from('salary_templates').select('id, name').in('id', templateIds)
-        : { data: [] as { id: string; name: string }[] };
-      const templateNameById = new Map((templates || []).map(t => [t.id, t.name]));
+      const [{ data: templateItems }, { data: components }] = await Promise.all([
+        templateIds.length > 0
+          ? supabase.from('salary_template_items').select('template_id, rank, rank_grade, component_id, amount').in('template_id', templateIds)
+          : Promise.resolve({ data: [] as { template_id: string; rank: string; rank_grade: string; component_id: string; amount: number }[] }),
+        supabase.from('salary_components').select('id, name, display_order'),
+      ]);
+      const componentById = new Map((components || []).map(c => [c.id, c]));
 
       const contractMap = new Map((contracts || []).map((c: Record<string, unknown>) => [c.id as string, c]));
       const merged = approvals
@@ -469,11 +477,19 @@ export default function DispatchApprovalInboxPage() {
           const owner = c?.owner as Record<string, unknown> | null;
           const fleet = c?.fleet as Record<string, unknown> | null;
           const embark = c ? embarkByKey.get(`${c.crew_member_id as string}:${c.ship_id as string}`) : undefined;
+          const rankGrade = embark?.rank_grade || (crew?.current_grade as string) || null;
+          const rankName = (ranks?.name as string) || '';
+          const salaryBreakdown = (embark?.salary_template_id && rankGrade)
+            ? (templateItems || [])
+                .filter(i => i.template_id === embark.salary_template_id && i.rank === rankName && i.rank_grade === rankGrade && Number(i.amount) !== 0)
+                .map(i => ({ name: componentById.get(i.component_id)?.name || '-', order: componentById.get(i.component_id)?.display_order ?? 999, amount: Number(i.amount) }))
+                .sort((x, y) => x.order - y.order)
+            : [];
           return {
             ...a,
             crew_name: (crew?.name as string) || '-',
             rank_code: (ranks?.rank_code as string) || (c?.rank as string) || '-',
-            rank_grade: embark?.rank_grade || (crew?.current_grade as string) || null,
+            rank_grade: rankGrade,
             ship_name: (ship?.name as string) || '-',
             owner_name: (owner?.name as string) || '',
             fleet_name: (fleet?.name as string) || '',
@@ -483,7 +499,7 @@ export default function DispatchApprovalInboxPage() {
             duration_months: (c?.duration_months as number | null) ?? null,
             salary_amount: (c?.salary_amount as number | null) ?? null,
             salary_currency: (c?.salary_currency as string | null) ?? null,
-            salary_template_name: embark?.salary_template_id ? templateNameById.get(embark.salary_template_id) || null : null,
+            salary_breakdown: salaryBreakdown,
             nationality: (c?.nationality as string | null) ?? null,
           };
         })
@@ -980,11 +996,22 @@ export default function DispatchApprovalInboxPage() {
         )}
         <div>
           <span className="text-gray-400">{t('급여')}</span>{' '}
-          {selectedContract.salary_amount != null
-            ? `${selectedContract.salary_amount.toLocaleString()} ${selectedContract.salary_currency || ''}`
-            : selectedContract.salary_template_name
-              ? `${selectedContract.salary_template_name} (${t('급여 템플릿')})`
-              : '-'}
+          {selectedContract.salary_amount != null ? (
+            `${selectedContract.salary_amount.toLocaleString()} ${selectedContract.salary_currency || ''}`
+          ) : selectedContract.salary_breakdown && selectedContract.salary_breakdown.length > 0 ? (
+            <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5">
+              {selectedContract.salary_breakdown.map((item, i) => (
+                <div key={i} className="flex justify-between gap-2">
+                  <span className="text-gray-500">{item.name}</span>
+                  <span className="font-mono">{item.amount.toLocaleString()}</span>
+                </div>
+              ))}
+              <div className="col-span-2 flex justify-between gap-2 border-t pt-0.5 mt-0.5 font-semibold">
+                <span>{t('합계')}</span>
+                <span className="font-mono">{selectedContract.salary_breakdown.reduce((s, i) => s + i.amount, 0).toLocaleString()}</span>
+              </div>
+            </div>
+          ) : '-'}
         </div>
       </div>
     );
