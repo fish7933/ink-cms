@@ -12,11 +12,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Plus, X, Trash2, RefreshCw, LayoutGrid, ListTree } from 'lucide-react';
+import { Plus, X, Trash2, RefreshCw, LayoutGrid, ListTree, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import ShipListGridView from '@/components/ship/ShipListGridView';
 import ShipListTreeView from '@/components/ship/ShipListTreeView';
 import ShipDialog from '@/components/ship/ShipDialog';
+import { consumeAiShipPrefill } from '@/lib/ai-ship-prefill';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { usePermissions } from '@/hooks/usePermissions';
 import { getEffectiveTemplateMapForShips, type SalaryTemplate } from '@/lib/salary-store';
@@ -155,15 +156,20 @@ export default function ShipManagementPage() {
     return () => window.removeEventListener('ship-data-changed', handler);
   }, [isFormMode]);
 
-  // 상세 탭: URL의 id/mode에 맞춰 폼 데이터를 동기화한다
+  // 상세 탭: URL의 id에 맞춰 폼 데이터를 동기화한다
   useEffect(() => {
     if (editId && ships.length > 0) {
       const ship = ships.find(s => s.id === editId);
       if (ship) populateFormFromShip(ship);
-    } else if (isNew) {
-      resetForm();
     }
-  }, [editId, isNew, ships]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editId, ships]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 신규 등록 탭: isNew는 이 탭이 떠 있는 동안 바뀌지 않으므로 한 번만 리셋한다 — ships가
+  // 비동기로 늦게 로드되며 이 effect가 isNew에 의존해 여러 번 돈다면, resetForm()이 매번
+  // AI 선박등록(sessionStorage, 1회성)을 다시 읽으려 해서 두 번째부터는 빈 값으로 덮어써버린다.
+  useEffect(() => {
+    if (isNew) resetForm();
+  }, [isNew]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 선박관리사(ship_manager)는 본인이 담당하는 선박으로만 범위를 제한 (관리자/시스템관리자는 제한 없음)
   const scopedShips = useMemo(() => {
@@ -335,37 +341,40 @@ export default function ShipManagementPage() {
   };
 
   const resetForm = () => {
+    // AI로 선박 등록(ShipAiRegisterPage)에서 검색해 확정한 내용이 있으면 빈 폼 대신 그 값으로
+    // 미리 채운다 — 한 번 읽으면 바로 지워지므로 다음 '새 선박 등록'에는 영향 없다.
+    const prefill = consumeAiShipPrefill();
     setFormData({
-      name: '',
+      name: prefill?.name || '',
       owner_id: currentUser?.company_id || '',
       fleet_id: '',
-      imo_number: '',
-      call_sign: '',
-      mmsi: '',
-      flag: '',
-      ship_type: '',
-      gross_tonnage: '',
-      dwt: '',
-      gt: '',
-      built_year: '',
-      builder: '',
-      shipyard: '',
-      classification_society: '',
-      port_of_registry: '',
+      imo_number: prefill?.imo_number || '',
+      call_sign: prefill?.call_sign || '',
+      mmsi: prefill?.mmsi || '',
+      flag: prefill?.flag || '',
+      ship_type: prefill?.ship_type || '',
+      gross_tonnage: prefill?.gross_tonnage || '',
+      dwt: prefill?.dwt || '',
+      gt: prefill?.gt || '',
+      built_year: prefill?.built_year || '',
+      builder: prefill?.builder || '',
+      shipyard: prefill?.shipyard || '',
+      classification_society: prefill?.classification_society || '',
+      port_of_registry: prefill?.port_of_registry || '',
       phone: '',
       email: '',
-      engine_type: '',
-      engine_power: '',
-      speed_max: '',
-      speed_service: '',
+      engine_type: prefill?.engine_type || '',
+      engine_power: prefill?.engine_power || '',
+      speed_max: prefill?.speed_max || '',
+      speed_service: prefill?.speed_service || '',
       fuel_consumption: '',
-      crew_capacity: '',
+      crew_capacity: prefill?.crew_capacity || '',
       passenger_capacity: '',
       cargo_capacity: '',
-      length_overall: '',
-      breadth: '',
-      depth: '',
-      draft: '',
+      length_overall: prefill?.length_overall || '',
+      breadth: prefill?.breadth || '',
+      depth: prefill?.depth || '',
+      draft: prefill?.draft || '',
       is_bbchp: false,
     });
   };
@@ -518,6 +527,17 @@ export default function ShipManagementPage() {
                         >
                           <Trash2 className="w-4 h-4" />
                           {t('선택 삭제')} ({selectedShipIds.length})
+                        </Button>
+                      )}
+                      {permissions.canCreate && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5 h-8"
+                          onClick={() => openNewTab('/ships/ai-register', t('AI로 선박 등록'), true)}
+                        >
+                          <Sparkles className="w-4 h-4" />
+                          {t('AI로 선박 등록')}
                         </Button>
                       )}
                       {permissions.canCreate && (

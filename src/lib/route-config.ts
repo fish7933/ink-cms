@@ -14,6 +14,7 @@ const CrewBoardingFitDetailPage = lazy(() => import('@/pages/CrewBoardingFitDeta
 const DispatchOrderPage = lazy(() => import('@/pages/DispatchOrderPage'));
 const DispatchOrderListPage = lazy(() => import('@/pages/DispatchOrderListPage'));
 const ShipManagementPage = lazy(() => import('@/pages/ShipManagementPage'));
+const ShipAiRegisterPage = lazy(() => import('@/pages/ShipAiRegisterPage'));
 const ShipTypeManagementPage = lazy(() => import('@/pages/ShipTypeManagementPage'));
 const ShipFlagManagementPage = lazy(() => import('@/pages/ShipFlagManagementPage'));
 const FleetManagementPage = lazy(() => import('@/pages/FleetManagementPage'));
@@ -123,6 +124,7 @@ export const routeConfig: RouteEntry[] = [
   { path: '/crew-dispatch/new', component: DispatchOrderPage },
   { path: '/crew-dispatch', component: DispatchOrderListPage },
   { path: '/ships', component: ShipManagementPage },
+  { path: '/ships/ai-register', component: ShipAiRegisterPage },
   { path: '/ship-types', component: ShipTypeManagementPage },
   { path: '/ship-flags', component: ShipFlagManagementPage },
   { path: '/fleet-management', component: FleetManagementPage },
