@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import en from '@/i18n/locales/components/CrewDetailPanel/en.json';
-import { Save, Upload, User, X, Plus, Trash2, FileText, FileSpreadsheet, Edit2, Star, Stethoscope, Sparkles } from 'lucide-react';
+import { Save, Upload, User, X, Plus, Trash2, FileText, FileSpreadsheet, Edit2, Star, Stethoscope, Sparkles, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -43,7 +43,7 @@ import CrewInterviewDialog from '@/components/crew/CrewInterviewDialog';
 import CrewResumeDialog from '@/components/crew/CrewResumeDialog';
 import { exportCrewResumeToExcel } from '@/utils/crew-resume-export';
 import {
-  getSeaServiceRecords, deleteSeaServiceRecord, addSeaServiceRecord,
+  getSeaServiceRecords, deleteSeaServiceRecord, addSeaServiceRecord, updateSeaServiceRecord,
   getTrainingRecords, deleteTrainingRecord,
   getMedicalRecords, deleteMedicalRecord,
   getCrewSalaryRecords, deleteCrewSalaryRecord,
@@ -346,6 +346,12 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
   const [medicalDialogOpen, setMedicalDialogOpen] = useState(false);
   const [salaryDialogOpen, setSalaryDialogOpen] = useState(false);
   const [editingSeaService, setEditingSeaService] = useState<SeaServiceRecord | undefined>();
+  // 승선 경력 일괄 수정(사용자 요청, 2026-11-30) — 입사 전(pre_company) 경력은 외부 회사
+  // 정보라 건건이 다이얼로그를 열지 않고 표에서 바로 하선사유 등을 한 번에 고칠 수 있게 한다.
+  // 당사 배치(company_assignment)는 결재된 계약/발령에 연동돼 있어 일괄수정 대상에서 제외.
+  const [seaServiceBulkEditMode, setSeaServiceBulkEditMode] = useState(false);
+  const [seaServiceBulkEdits, setSeaServiceBulkEdits] = useState<Record<string, Partial<SeaServiceRecord>>>({});
+  const [seaServiceBulkSaving, setSeaServiceBulkSaving] = useState(false);
   const [editingTraining, setEditingTraining] = useState<TrainingRecord | undefined>();
   const [editingMedical, setEditingMedical] = useState<MedicalRecord | undefined>();
   const [editingSalary, setEditingSalary] = useState<CrewSalaryRecord | undefined>();
@@ -580,6 +586,42 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
       setMedicalCounts(medCounts);
     } catch (e) {
       console.error('Extended records load error:', e);
+    }
+  };
+
+  const startSeaServiceBulkEdit = () => {
+    const edits: Record<string, Partial<SeaServiceRecord>> = {};
+    for (const r of seaServiceRecords) {
+      if (r.record_type !== 'pre_company') continue;
+      edits[r.id] = {
+        ship_name: r.ship_name, rank: r.rank, rank_grade: r.rank_grade || '',
+        sign_on_date: r.sign_on_date, sign_off_date: r.sign_off_date || '',
+        sign_off_reason_id: r.sign_off_reason_id || '',
+        owner_company_name: r.owner_company_name || '', ship_manager_name: r.ship_manager_name || '', manning_agency_name: r.manning_agency_name || '',
+      };
+    }
+    setSeaServiceBulkEdits(edits);
+    setSeaServiceBulkEditMode(true);
+  };
+
+  const updateSeaServiceBulkEditField = (recordId: string, field: keyof SeaServiceRecord, value: string) =>
+    setSeaServiceBulkEdits(prev => ({ ...prev, [recordId]: { ...prev[recordId], [field]: value } }));
+
+  const cancelSeaServiceBulkEdit = () => { setSeaServiceBulkEditMode(false); setSeaServiceBulkEdits({}); };
+
+  const saveSeaServiceBulkEdit = async () => {
+    setSeaServiceBulkSaving(true);
+    try {
+      await Promise.all(Object.entries(seaServiceBulkEdits).map(([recordId, edits]) => updateSeaServiceRecord(recordId, edits)));
+      toast({ title: t('승선 경력 일괄 수정 완료') });
+      setSeaServiceBulkEditMode(false);
+      setSeaServiceBulkEdits({});
+      await loadExtendedRecords(id!);
+    } catch (e) {
+      console.error(e);
+      toast({ title: t('일괄 수정 실패'), variant: 'destructive' });
+    } finally {
+      setSeaServiceBulkSaving(false);
     }
   };
 
@@ -1523,8 +1565,25 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold">{t('승선 경력 ({{count}}건)', { count: seaServiceRecords.length })}</span>
-                <Button type="button" variant="outline" size="sm" onClick={() => { setEditingSeaService(undefined); setSeaServiceDialogOpen(true); }} className="h-7 text-xs gap-1"><Plus className="h-3 w-3" />{t('추가')}</Button>
+                {seaServiceBulkEditMode ? (
+                  <div className="flex gap-1.5">
+                    <Button type="button" variant="outline" size="sm" onClick={cancelSeaServiceBulkEdit} disabled={seaServiceBulkSaving} className="h-7 text-xs">{t('수정 취소')}</Button>
+                    <Button type="button" size="sm" onClick={saveSeaServiceBulkEdit} disabled={seaServiceBulkSaving} className="h-7 text-xs gap-1">
+                      {seaServiceBulkSaving ? <Loader2 className="h-3 w-3 animate-spin" /> : null}{t('일괄 저장')}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex gap-1.5">
+                    {seaServiceRecords.some(r => r.record_type === 'pre_company') && (
+                      <Button type="button" variant="outline" size="sm" onClick={startSeaServiceBulkEdit} className="h-7 text-xs gap-1"><Edit2 className="h-3 w-3" />{t('승선경력 일괄 수정')}</Button>
+                    )}
+                    <Button type="button" variant="outline" size="sm" onClick={() => { setEditingSeaService(undefined); setSeaServiceDialogOpen(true); }} className="h-7 text-xs gap-1"><Plus className="h-3 w-3" />{t('추가')}</Button>
+                  </div>
+                )}
               </div>
+              {seaServiceBulkEditMode && (
+                <p className="text-xs text-amber-600 -mt-1">{t('입사 전(외부) 경력만 일괄 수정할 수 있습니다. 당사 배치 기록은 계약/발령에 연동되어 있어 제외됩니다.')}</p>
+              )}
               {seaServiceRecords.length === 0 ? (
                 <div className="text-center py-6 text-sm text-gray-400 border-2 border-dashed rounded-md">{t('승선 경력을 추가하세요.')}</div>
               ) : (
@@ -1534,8 +1593,46 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                       <th className="text-left p-2">{t('선주사')}</th><th className="text-left p-2">{t('선박관리사')}</th><th className="text-left p-2">{t('매닝사')}</th><th className="text-left p-2">{t('선박명')}</th><th className="text-left p-2">{t('직급')}</th><th className="text-left p-2">{t('승선일')}</th><th className="text-left p-2">{t('하선일')}</th><th className="text-left p-2">{t('하선사유')}</th><th className="text-left p-2">{t('유형')}</th><th className="text-center p-2">{t('고과')}</th><th className="text-center p-2">{t('상병기록')}</th><th className="text-center p-2">{t('작업')}</th>
                     </tr></thead>
                     <tbody>
-                      {seaServiceRecords.map(r => (
-                        <tr key={r.id} className="border-b hover:bg-gray-50 cursor-pointer" onClick={() => { setEditingSeaService(r); setSeaServiceDialogOpen(true); }}>
+                      {seaServiceRecords.map(r => {
+                        const editable = seaServiceBulkEditMode && r.record_type === 'pre_company';
+                        const edits = seaServiceBulkEdits[r.id];
+                        if (editable && edits) {
+                          return (
+                            <tr key={r.id} className="border-b bg-emerald-50/30">
+                              <td className="p-1"><Input value={edits.owner_company_name || ''} onChange={e => updateSeaServiceBulkEditField(r.id, 'owner_company_name', e.target.value)} className="h-7 text-xs" /></td>
+                              <td className="p-1"><Input value={edits.ship_manager_name || ''} onChange={e => updateSeaServiceBulkEditField(r.id, 'ship_manager_name', e.target.value)} className="h-7 text-xs" /></td>
+                              <td className="p-1"><Input value={edits.manning_agency_name || ''} onChange={e => updateSeaServiceBulkEditField(r.id, 'manning_agency_name', e.target.value)} className="h-7 text-xs" /></td>
+                              <td className="p-1"><Input value={edits.ship_name || ''} onChange={e => updateSeaServiceBulkEditField(r.id, 'ship_name', e.target.value)} className="h-7 text-xs" /></td>
+                              <td className="p-1 flex gap-1">
+                                <Input value={edits.rank || ''} onChange={e => updateSeaServiceBulkEditField(r.id, 'rank', e.target.value)} className="h-7 text-xs w-20" />
+                                <Input value={edits.rank_grade || ''} onChange={e => updateSeaServiceBulkEditField(r.id, 'rank_grade', e.target.value)} placeholder={t('등급')} className="h-7 text-xs w-14" />
+                              </td>
+                              <td className="p-1"><Input type="date" value={edits.sign_on_date || ''} onChange={e => updateSeaServiceBulkEditField(r.id, 'sign_on_date', e.target.value)} className="h-7 text-xs" /></td>
+                              <td className="p-1"><Input type="date" value={edits.sign_off_date || ''} onChange={e => updateSeaServiceBulkEditField(r.id, 'sign_off_date', e.target.value)} className="h-7 text-xs" /></td>
+                              <td className="p-1">
+                                <Select value={edits.sign_off_reason_id || '_none'} onValueChange={v => updateSeaServiceBulkEditField(r.id, 'sign_off_reason_id', v === '_none' ? '' : v)}>
+                                  <SelectTrigger className="h-7 text-xs"><SelectValue placeholder={t('하선 사유 선택')} /></SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="_none" className="text-xs">{t('선택 안함')}</SelectItem>
+                                    {signOffReasons.map(sr => <SelectItem key={sr.id} value={sr.id} className="text-xs">{sr.name}</SelectItem>)}
+                                  </SelectContent>
+                                </Select>
+                              </td>
+                              <td className="p-2"><Badge variant="outline" className="text-xs">{t('입사 전')}</Badge></td>
+                              <td className="p-2 text-center text-gray-300">-</td>
+                              <td className="p-2 text-center text-gray-300">-</td>
+                              <td className="p-2 text-center">
+                                <Button type="button" variant="ghost" size="sm" className="h-6 w-6 p-0 text-red-500" onClick={() => handleDeleteSeaService(r.id)}><Trash2 className="h-3 w-3" /></Button>
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return (
+                        <tr
+                          key={r.id}
+                          className={`border-b ${seaServiceBulkEditMode ? 'opacity-50' : 'hover:bg-gray-50 cursor-pointer'}`}
+                          onClick={seaServiceBulkEditMode ? undefined : () => { setEditingSeaService(r); setSeaServiceDialogOpen(true); }}
+                        >
                           <td className="p-2 text-gray-600">{r.owner_company_name || '-'}</td>
                           <td className="p-2 text-gray-600">{r.ship_manager_name || '-'}</td>
                           <td className="p-2 text-gray-600">{r.manning_agency_name || '-'}</td>
@@ -1547,31 +1644,32 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                           <td className="p-2"><Badge variant="outline" className="text-xs">{r.record_type === 'pre_company' ? t('입사 전') : t('회사 배치')}</Badge></td>
                           <td className="p-2 text-center" onClick={e => e.stopPropagation()}>
                             {evaluationCounts[r.id] ? (
-                              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1 text-yellow-700 bg-yellow-50 hover:bg-yellow-100" onClick={() => { setEvaluationDialogRecord(r); setEvaluationDialogOpen(true); }}>
+                              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1 text-yellow-700 bg-yellow-50 hover:bg-yellow-100" onClick={() => { setEvaluationDialogRecord(r); setEvaluationDialogOpen(true); }} disabled={seaServiceBulkEditMode}>
                                 <Star className="h-3 w-3 fill-yellow-500 text-yellow-500" />{t('고과 {{count}}건', { count: evaluationCounts[r.id] })}
                               </Button>
                             ) : (
-                              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1 text-gray-400" onClick={() => { setEvaluationDialogRecord(r); setEvaluationDialogOpen(true); }}>
+                              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1 text-gray-400" onClick={() => { setEvaluationDialogRecord(r); setEvaluationDialogOpen(true); }} disabled={seaServiceBulkEditMode}>
                                 <Star className="h-3 w-3" />{t('고과')}
                               </Button>
                             )}
                           </td>
                           <td className="p-2 text-center" onClick={e => e.stopPropagation()}>
                             {medicalCounts[r.id] ? (
-                              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1 text-orange-700 bg-orange-50 hover:bg-orange-100" onClick={() => { setSeaServiceMedicalDialogRecord(r); setSeaServiceMedicalDialogOpen(true); }}>
+                              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1 text-orange-700 bg-orange-50 hover:bg-orange-100" onClick={() => { setSeaServiceMedicalDialogRecord(r); setSeaServiceMedicalDialogOpen(true); }} disabled={seaServiceBulkEditMode}>
                                 <Stethoscope className="h-3 w-3" />{t('상병기록 {{count}}건', { count: medicalCounts[r.id] })}
                               </Button>
                             ) : (
-                              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1 text-gray-400" onClick={() => { setSeaServiceMedicalDialogRecord(r); setSeaServiceMedicalDialogOpen(true); }}>
+                              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs gap-1 text-gray-400" onClick={() => { setSeaServiceMedicalDialogRecord(r); setSeaServiceMedicalDialogOpen(true); }} disabled={seaServiceBulkEditMode}>
                                 <Stethoscope className="h-3 w-3" />{t('상병기록')}
                               </Button>
                             )}
                           </td>
                           <td className="p-2 text-center" onClick={e => e.stopPropagation()}>
-                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0 text-red-500" onClick={() => handleDeleteSeaService(r.id)}><Trash2 className="h-3 w-3" /></Button>
+                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0 text-red-500" onClick={() => handleDeleteSeaService(r.id)} disabled={seaServiceBulkEditMode}><Trash2 className="h-3 w-3" /></Button>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
