@@ -113,8 +113,10 @@
   "{{count}}건 선택됨": "{{count}} selected",
   "승인되었습니다. 승인 즉시 계약/승선경력에 반영됩니다.": "Approved. The approval is immediately reflected in the contract/sea service record.",
   "계약번호": "Contract Number",
+  "직급": "Rank",
   "계약기간": "Contract Period",
   "개월": " months",
   "국적": "Nationality",
-  "급여": "Salary"
+  "급여": "Salary",
+  "급여 템플릿": "salary template"
 }

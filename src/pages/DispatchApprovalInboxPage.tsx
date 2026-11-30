@@ -52,7 +52,7 @@ type ContractApprovalWithContract = ApprovalRequestWithDetails & {
   crew_name?: string; rank_code?: string; rank_grade?: string | null; ship_name?: string;
   owner_name?: string; fleet_name?: string;
   contract_number?: string; start_date?: string; end_date?: string; duration_months?: number | null;
-  salary_amount?: number | null; salary_currency?: string | null; nationality?: string | null;
+  salary_amount?: number | null; salary_currency?: string | null; salary_template_name?: string | null; nationality?: string | null;
 };
 type DispatchApprovalWithOrder = ApprovalRequestWithDetails & {
   crew_name?: string; dispatch_type?: 'promotion' | 'demotion';
@@ -427,7 +427,7 @@ export default function DispatchApprovalInboxPage() {
       const { data: contracts, error } = await supabase
         .from('crew_contracts')
         .select(`
-          id, rank, contract_number, start_date, end_date, duration_months, salary_amount, salary_currency, nationality,
+          id, rank, crew_member_id, ship_id, contract_number, start_date, end_date, duration_months, salary_amount, salary_currency, nationality,
           crew_members:crew_member_id(name, current_grade, ranks:rank_id(rank_code)),
           ships:ship_id(name),
           owner:companies!owner_id(name),
@@ -435,6 +435,30 @@ export default function DispatchApprovalInboxPage() {
         `)
         .in('id', contractIds);
       if (error) throw error;
+
+      // 계약 자체에는 승선 당시 등급/급여템플릿이 없다(crew_members.current_grade는 "지금"의
+      // 등급이라 계약 당시와 다를 수 있음) — 같은 선원/선박의 승선기록(crew_embarkation_records,
+      // 계약과 거의 동시에 생성됨)에서 그 시점의 등급·급여템플릿을 가져와 보강한다.
+      const crewMemberIds = [...new Set((contracts || []).map((c: Record<string, unknown>) => c.crew_member_id as string).filter(Boolean))];
+      const { data: embarkRecords } = crewMemberIds.length > 0
+        ? await supabase.from('crew_embarkation_records')
+            .select('crew_member_id, ship_id, rank_grade, salary_template_id, status, created_at')
+            .in('crew_member_id', crewMemberIds)
+            .order('created_at', { ascending: false })
+        : { data: [] as { crew_member_id: string; ship_id: string; rank_grade: string | null; salary_template_id: string | null; status: string; created_at: string }[] };
+      // 같은 선원이 여러 번 승선했을 수 있어, 같은 선박 기준으로 active를 우선하고 없으면 최신 것.
+      const embarkByKey = new Map<string, { rank_grade: string | null; salary_template_id: string | null }>();
+      for (const e of embarkRecords || []) {
+        const key = `${e.crew_member_id}:${e.ship_id}`;
+        const existing = embarkByKey.get(key);
+        if (!existing || e.status === 'active') embarkByKey.set(key, { rank_grade: e.rank_grade, salary_template_id: e.salary_template_id });
+      }
+      const templateIds = [...new Set([...embarkByKey.values()].map(v => v.salary_template_id).filter((id): id is string => !!id))];
+      const { data: templates } = templateIds.length > 0
+        ? await supabase.from('salary_templates').select('id, name').in('id', templateIds)
+        : { data: [] as { id: string; name: string }[] };
+      const templateNameById = new Map((templates || []).map(t => [t.id, t.name]));
+
       const contractMap = new Map((contracts || []).map((c: Record<string, unknown>) => [c.id as string, c]));
       const merged = approvals
         .map(a => {
@@ -444,11 +468,12 @@ export default function DispatchApprovalInboxPage() {
           const ship = c?.ships as Record<string, unknown> | null;
           const owner = c?.owner as Record<string, unknown> | null;
           const fleet = c?.fleet as Record<string, unknown> | null;
+          const embark = c ? embarkByKey.get(`${c.crew_member_id as string}:${c.ship_id as string}`) : undefined;
           return {
             ...a,
             crew_name: (crew?.name as string) || '-',
             rank_code: (ranks?.rank_code as string) || (c?.rank as string) || '-',
-            rank_grade: (crew?.current_grade as string) || null,
+            rank_grade: embark?.rank_grade || (crew?.current_grade as string) || null,
             ship_name: (ship?.name as string) || '-',
             owner_name: (owner?.name as string) || '',
             fleet_name: (fleet?.name as string) || '',
@@ -458,6 +483,7 @@ export default function DispatchApprovalInboxPage() {
             duration_months: (c?.duration_months as number | null) ?? null,
             salary_amount: (c?.salary_amount as number | null) ?? null,
             salary_currency: (c?.salary_currency as string | null) ?? null,
+            salary_template_name: embark?.salary_template_id ? templateNameById.get(embark.salary_template_id) || null : null,
             nationality: (c?.nationality as string | null) ?? null,
           };
         })
@@ -947,13 +973,19 @@ export default function DispatchApprovalInboxPage() {
         {selectedContract.contract_number && (
           <div><span className="text-gray-400">{t('계약번호')}</span> {selectedContract.contract_number}</div>
         )}
+        <div><span className="text-gray-400">{t('직급')}</span> {selectedContract.rank_code || '-'}{selectedContract.rank_grade ? ` (${selectedContract.rank_grade})` : ''}</div>
         <div><span className="text-gray-400">{t('계약기간')}</span> {selectedContract.start_date || '-'} ~ {selectedContract.end_date || '-'}{selectedContract.duration_months ? ` (${selectedContract.duration_months}${t('개월')})` : ''}</div>
         {selectedContract.nationality && (
           <div><span className="text-gray-400">{t('국적')}</span> {selectedContract.nationality}</div>
         )}
-        {selectedContract.salary_amount != null && (
-          <div><span className="text-gray-400">{t('급여')}</span> {selectedContract.salary_amount.toLocaleString()} {selectedContract.salary_currency || ''}</div>
-        )}
+        <div>
+          <span className="text-gray-400">{t('급여')}</span>{' '}
+          {selectedContract.salary_amount != null
+            ? `${selectedContract.salary_amount.toLocaleString()} ${selectedContract.salary_currency || ''}`
+            : selectedContract.salary_template_name
+              ? `${selectedContract.salary_template_name} (${t('급여 템플릿')})`
+              : '-'}
+        </div>
       </div>
     );
   };
