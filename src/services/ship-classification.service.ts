@@ -119,16 +119,18 @@ export const getShipClassification = async (
   shipTypeId?: string
 ): Promise<ShipSizeClassification | null> => {
   const classifications = await getSizeClassifications();
-  
-  // First, try to match by ship_type_id if provided
+
+  // First, try to match by ship_type_id if provided — if this ship type has no dedicated size
+  // classifications at all (e.g. PLPG Carrier), do NOT fall back to searching every other ship
+  // type's bands by raw DWT/GT: a gas carrier with dwt=0 (unrecorded) would spuriously match
+  // whichever unrelated-type band happens to have no min_dwt, e.g. "Small Chemical" — found by
+  // user, 2026-12-02. No dedicated classification means no classification, not a wrong guess.
   let filteredClassifications = classifications;
   if (shipTypeId) {
-    const typeSpecific = classifications.filter(c => c.ship_type_id === shipTypeId);
-    if (typeSpecific.length > 0) {
-      filteredClassifications = typeSpecific;
-    }
+    filteredClassifications = classifications.filter(c => c.ship_type_id === shipTypeId);
+    if (filteredClassifications.length === 0) return null;
   }
-  
+
   // Try to match by DWT first
   const dwtMatch = filteredClassifications.find(c => {
     if (c.min_dwt && c.max_dwt) {
