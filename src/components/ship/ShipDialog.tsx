@@ -536,18 +536,30 @@ export default function ShipDialog({
                 </div>
               </div>
 
-              {shipClassification && (
-                <div className="p-3 bg-blue-50 rounded-md border border-blue-200">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-blue-900">{t('선박 분류:')}</span>
-                    <Badge className="bg-blue-600 text-white">
-                      {shipClassification.name_ko} ({shipClassification.name})
-                    </Badge>
+              {/* GT/DWT가 하나라도 입력된 경우에만 보여준다 — 아직 톤수를 입력 안 한 빈 폼에서는
+                  아무것도 안 보이는 게 맞고, 톤수는 있는데 해당 선종에 등록된 크기분류 구간이
+                  없는 경우(예: RLPG Carrier)는 "없음"을 명시해야 사용자가 "사라졌나?"로
+                  헷갈리지 않는다(사용자 요청, 2026-12-02). */}
+              {(Number(formData.dwt) > 0 || Number(formData.gt) > 0 || Number(formData.gross_tonnage) > 0) && (
+                shipClassification ? (
+                  <div className="p-3 bg-blue-50 rounded-md border border-blue-200">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-blue-900">{t('선박 분류:')}</span>
+                      <Badge className="bg-blue-600 text-white">
+                        {shipClassification.name_ko} ({shipClassification.name})
+                      </Badge>
+                    </div>
+                    {shipClassification.description && (
+                      <p className="text-xs text-blue-700 mt-1">{shipClassification.description}</p>
+                    )}
                   </div>
-                  {shipClassification.description && (
-                    <p className="text-xs text-blue-700 mt-1">{shipClassification.description}</p>
-                  )}
-                </div>
+                ) : (
+                  <div className="p-3 bg-gray-50 rounded-md border border-gray-200">
+                    <span className="text-xs text-gray-500">
+                      {t('이 선종에는 등록된 크기분류 기준이 없어 자동 분류되지 않습니다. 선종/크기분류 관리에서 추가할 수 있습니다.')}
+                    </span>
+                  </div>
+                )
               )}
 
               {shipId && (
