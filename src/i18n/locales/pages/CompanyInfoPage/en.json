@@ -25,5 +25,7 @@
   "예: info@company.com": "e.g. info@company.com",
   "홈페이지": "Website",
   "예: https://company.com": "e.g. https://company.com",
-  "여기 등록된 회사명은 선원 승선경력의 \"회사 배치\" 기록에서 선박관리사명으로 자동 사용됩니다. 회사 정보는 시행문 레터헤드에도 사용됩니다.": "The company name registered here is automatically used as the ship manager name in crew boarding history \"Company Assignment\" records. Company info is also used on the letterhead of official documents."
+  "여기 등록된 회사명은 선원 승선경력의 \"회사 배치\" 기록에서 선박관리사명으로 자동 사용됩니다. 회사 정보는 시행문 레터헤드에도 사용됩니다.": "The company name registered here is automatically used as the ship manager name in crew boarding history \"Company Assignment\" records. Company info is also used on the letterhead of official documents.",
+  "프로그램 제목": "Program Title",
+  "로그인 화면과 상단 메뉴에 표시됩니다. 비워두면 \"{{default}}\"로 표시됩니다.": "Shown on the login screen and top menu. If left blank, \"{{default}}\" is shown."
 }

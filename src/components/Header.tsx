@@ -20,7 +20,7 @@ import { defaultMenuStructure } from '@/lib/default-menu';
 import { getIconComponent } from '@/lib/icon-utils';
 import type { MenuCategory } from '@/types/menu';
 import { useTabContext } from '@/contexts/TabContext';
-import { getCompanyInfo } from '@/services/company-info.service';
+import { getCompanyInfo, DEFAULT_APP_TITLE } from '@/services/company-info.service';
 import { resolveMenuLabel } from '@/lib/menu-i18n';
 
 interface HeaderProps {
@@ -39,6 +39,7 @@ export default function Header({ selectedCategoryId, onCategorySelect, menuStruc
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [logoUrl, setLogoUrl] = useState('');
+  const [appTitle, setAppTitle] = useState(DEFAULT_APP_TITLE);
   const [lang, setLang] = useState(i18n.language);
   const { mode, setMode } = useViewMode();
 
@@ -69,6 +70,9 @@ export default function Header({ selectedCategoryId, onCategorySelect, menuStruc
       try {
         const info = await getCompanyInfo();
         setLogoUrl(info?.logo_url || '');
+        const title = info?.app_title || DEFAULT_APP_TITLE;
+        setAppTitle(title);
+        document.title = title;
       } catch (e) {
         console.error(e);
       }
@@ -125,7 +129,7 @@ export default function Header({ selectedCategoryId, onCategorySelect, menuStruc
           ) : (
             <Ship className="h-5 w-5 text-blue-600" />
           )}
-          <span className="text-lg font-semibold text-gray-900 tracking-tight">{t('선원 관리 시스템')}</span>
+          <span className="text-lg font-semibold text-gray-900 tracking-tight">{appTitle}</span>
         </div>
       </header>
     );
@@ -148,7 +152,7 @@ export default function Header({ selectedCategoryId, onCategorySelect, menuStruc
             <Ship className="h-4 w-4 text-white" />
           </div>
         )}
-        <span className="text-[15px] font-semibold text-gray-900 tracking-tight whitespace-nowrap">{t('선원 관리 시스템')}</span>
+        <span className="text-[15px] font-semibold text-gray-900 tracking-tight whitespace-nowrap">{appTitle}</span>
       </button>
 
       {/* 카테고리 버튼들 - 클릭 시 좌측 사이드바 즉시 변경 */}

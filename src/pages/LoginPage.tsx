@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { login, getCurrentUser } from '@/lib/store';
-import { getCompanyInfo, type CompanyInfo } from '@/services/company-info.service';
+import { getCompanyInfo, type CompanyInfo, DEFAULT_APP_TITLE } from '@/services/company-info.service';
 import { getRecentUpdateAnnouncements, type UpdateAnnouncement } from '@/services/update-announcement.service';
 import { Megaphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -35,7 +35,7 @@ export default function LoginPage() {
   // 또 눌러도 로그인 화면으로 못 돌아가고 계속 대시보드에 머문다.
   useEffect(() => {
     getCurrentUser().then(user => { if (user) navigate('/dashboard', { replace: true }); });
-    getCompanyInfo().then(setCompanyInfo).catch(() => {});
+    getCompanyInfo().then(info => { setCompanyInfo(info); document.title = info?.app_title || DEFAULT_APP_TITLE; }).catch(() => {});
     getRecentUpdateAnnouncements(100).then(setAnnouncements).catch(() => {});
   }, [navigate]);
 
@@ -76,7 +76,7 @@ export default function LoginPage() {
               <Ship className="h-8 w-8 text-white" />
             </div>
           </div>
-          <CardTitle className="text-2xl font-bold">{t('선박 관리 시스템')}</CardTitle>
+          <CardTitle className="text-2xl font-bold">{companyInfo?.app_title || DEFAULT_APP_TITLE}</CardTitle>
           <CardDescription>{t('계정 정보를 입력하여 로그인하세요')}</CardDescription>
         </CardHeader>
         <CardContent>

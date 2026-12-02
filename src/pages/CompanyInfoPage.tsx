@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { getCompanyInfo, saveCompanyInfo, uploadCompanyLogo } from '@/services/company-info.service';
+import { getCompanyInfo, saveCompanyInfo, uploadCompanyLogo, DEFAULT_APP_TITLE } from '@/services/company-info.service';
 import { useToast } from '@/hooks/use-toast';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useTranslation } from 'react-i18next';
@@ -22,9 +22,10 @@ interface FormState {
   email: string;
   website: string;
   logo_url: string;
+  app_title: string;
 }
 
-const EMPTY_FORM: FormState = { name: '', name_en: '', address: '', phone: '', fax: '', email: '', website: '', logo_url: '' };
+const EMPTY_FORM: FormState = { name: '', name_en: '', address: '', phone: '', fax: '', email: '', website: '', logo_url: '', app_title: '' };
 
 export default function CompanyInfoPage() {
   const { t } = useTranslation('CompanyInfoPage');
@@ -53,7 +54,7 @@ export default function CompanyInfoPage() {
       const data = await getCompanyInfo();
       if (data) {
         setId(data.id);
-        setForm({ name: data.name, name_en: data.name_en || '', address: data.address || '', phone: data.phone || '', fax: data.fax || '', email: data.email || '', website: data.website || '', logo_url: data.logo_url || '' });
+        setForm({ name: data.name, name_en: data.name_en || '', address: data.address || '', phone: data.phone || '', fax: data.fax || '', email: data.email || '', website: data.website || '', logo_url: data.logo_url || '', app_title: data.app_title || '' });
         setPreviewUrl(data.logo_url || '');
       }
     } catch (e) {
@@ -105,6 +106,7 @@ export default function CompanyInfoPage() {
         email: form.email || null,
         website: form.website || null,
         logo_url: logoUrl || null,
+        app_title: form.app_title.trim() || null,
       });
       toast({ title: t('저장 완료') });
       setSelectedFile(null);
@@ -137,6 +139,11 @@ export default function CompanyInfoPage() {
           ) : (
             <div className="space-y-3 py-2 max-w-md">
               <div className="space-y-1">
+                <Label className="text-xs">{t('프로그램 제목')}</Label>
+                <Input className="h-8 text-sm" value={form.app_title} onChange={e => setForm(f => ({ ...f, app_title: e.target.value }))} placeholder={DEFAULT_APP_TITLE} />
+                <p className="text-[11px] text-gray-400">{t('로그인 화면과 상단 메뉴에 표시됩니다. 비워두면 "{{default}}"로 표시됩니다.', { default: DEFAULT_APP_TITLE })}</p>
+              </div>
+              <div className="space-y-1 pt-2 border-t">
                 <Label className="text-xs">{t('회사 로고')}</Label>
                 <div className="flex items-center gap-3">
                   {previewUrl ? (
