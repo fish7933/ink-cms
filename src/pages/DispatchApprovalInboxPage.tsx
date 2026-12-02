@@ -994,22 +994,23 @@ export default function DispatchApprovalInboxPage() {
         {selectedContract.nationality && (
           <div><span className="text-gray-400">{t('국적')}</span> {selectedContract.nationality}</div>
         )}
-        <div>
-          <span className="text-gray-400">{t('급여')}</span>{' '}
+        <div className="flex items-baseline gap-1">
+          <span className="text-gray-400 shrink-0">{t('급여')}</span>
           {selectedContract.salary_amount != null ? (
-            `${selectedContract.salary_amount.toLocaleString()} ${selectedContract.salary_currency || ''}`
+            <span>{selectedContract.salary_amount.toLocaleString()} {selectedContract.salary_currency || ''}</span>
           ) : selectedContract.salary_breakdown && selectedContract.salary_breakdown.length > 0 ? (
-            <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5">
-              {selectedContract.salary_breakdown.map((item, i) => (
-                <div key={i} className="flex justify-between gap-2">
-                  <span className="text-gray-500">{item.name}</span>
-                  <span className="font-mono">{item.amount.toLocaleString()}</span>
-                </div>
-              ))}
-              <div className="col-span-2 flex justify-between gap-2 border-t pt-0.5 mt-0.5 font-semibold">
-                <span>{t('합계')}</span>
-                <span className="font-mono">{selectedContract.salary_breakdown.reduce((s, i) => s + i.amount, 0).toLocaleString()}</span>
-              </div>
+            <div className="overflow-x-auto no-scrollbar">
+              <span className="whitespace-nowrap">
+                {selectedContract.salary_breakdown.map((item, i) => (
+                  <span key={i}>
+                    {i > 0 && '  ·  '}
+                    <span className="text-gray-500">{item.name}</span> <span className="font-mono">{item.amount.toLocaleString()}</span>
+                  </span>
+                ))}
+                <span className="font-semibold">
+                  {'  ·  '}{t('합계')} <span className="font-mono">{selectedContract.salary_breakdown.reduce((s, i) => s + i.amount, 0).toLocaleString()}</span>
+                </span>
+              </span>
             </div>
           ) : '-'}
         </div>
