@@ -87,7 +87,7 @@ export default function SizeClassificationDialog({
     const data: Omit<ShipSizeClassification, 'id' | 'created_at' | 'updated_at'> = {
       name: formData.name,
       name_ko: formData.name_ko,
-      ship_type_id: formData.ship_type_id ? Number(formData.ship_type_id) : undefined,
+      ship_type_id: formData.ship_type_id || undefined,
       min_gt: formData.min_gt ? Number(formData.min_gt) : undefined,
       max_gt: formData.max_gt ? Number(formData.max_gt) : undefined,
       min_dwt: formData.min_dwt ? Number(formData.min_dwt) : undefined,

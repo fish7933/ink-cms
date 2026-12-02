@@ -12,7 +12,7 @@ export interface ShipSizeClassification {
   id: string;
   name: string;
   name_ko: string;
-  ship_type_id?: number;
+  ship_type_id?: string;
   min_gt?: number;
   max_gt?: number;
   min_dwt?: number;

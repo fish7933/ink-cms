@@ -40,9 +40,11 @@ export default function SizeClassificationTable({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedShipType, setSelectedShipType] = useState('all');
 
-  // Build a lookup map for ship type names
-  const shipTypeMap = new Map<number, ShipType>();
-  shipTypes.forEach((st) => shipTypeMap.set(Number(st.id), st));
+  // Build a lookup map for ship type names — ship_types.id is a UUID string, not a number;
+  // converting with Number() made every id collapse to NaN, so every row's lookup hit the same
+  // (last-inserted) entry and showed the same badge for everything (found by user, 2026-12-02).
+  const shipTypeMap = new Map<string, ShipType>();
+  shipTypes.forEach((st) => shipTypeMap.set(String(st.id), st));
 
   const filteredClassifications = classifications.filter((c) => {
     const matchesSearch =
@@ -58,8 +60,8 @@ export default function SizeClassificationTable({
 
   // Get unique ship type ids from classifications
   const usedShipTypeIds = Array.from(
-    new Set(classifications.filter((c) => c.ship_type_id != null).map((c) => Number(c.ship_type_id)))
-  ).sort((a, b) => a - b);
+    new Set(classifications.filter((c) => c.ship_type_id != null).map((c) => String(c.ship_type_id)))
+  ).sort((a, b) => (shipTypeMap.get(a)?.name_ko || '').localeCompare(shipTypeMap.get(b)?.name_ko || ''));
 
   if (classifications.length === 0) {
     return (
@@ -80,7 +82,7 @@ export default function SizeClassificationTable({
     return '-';
   };
 
-  const getShipTypeName = (shipTypeId?: number) => {
+  const getShipTypeName = (shipTypeId?: string) => {
     if (shipTypeId == null) return '-';
     const st = shipTypeMap.get(shipTypeId);
     return st ? `${st.name_ko}` : '-';
@@ -145,7 +147,7 @@ export default function SizeClassificationTable({
                 <TableCell className="text-sm">
                   {classification.ship_type_id != null ? (
                     <Badge variant="outline" className="text-xs font-normal">
-                      {getShipTypeName(Number(classification.ship_type_id))}
+                      {getShipTypeName(classification.ship_type_id)}
                     </Badge>
                   ) : (
                     <span className="text-gray-400">-</span>
