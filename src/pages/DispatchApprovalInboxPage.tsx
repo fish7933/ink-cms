@@ -1000,17 +1000,19 @@ export default function DispatchApprovalInboxPage() {
             <span>{selectedContract.salary_amount.toLocaleString()} {selectedContract.salary_currency || ''}</span>
           ) : selectedContract.salary_breakdown && selectedContract.salary_breakdown.length > 0 ? (
             <div className="overflow-x-auto no-scrollbar">
-              <span className="whitespace-nowrap">
+              {/* 항목별 급여 상세 — 열마다 1행: 항목명, 2행: 금액(사용자 요청, 2026-12-02) */}
+              <div className="inline-grid grid-flow-col grid-rows-2 gap-x-3 gap-y-0.5 text-center">
                 {selectedContract.salary_breakdown.map((item, i) => (
-                  <span key={i}>
-                    {i > 0 && '  ·  '}
-                    <span className="text-gray-500">{item.name}</span> <span className="font-mono">{item.amount.toLocaleString()}</span>
-                  </span>
+                  <Fragment key={i}>
+                    <span className="text-gray-500 whitespace-nowrap">{item.name}</span>
+                    <span className="font-mono whitespace-nowrap">{item.amount.toLocaleString()}</span>
+                  </Fragment>
                 ))}
-                <span className="font-semibold">
-                  {'  ·  '}{t('합계')} <span className="font-mono">{selectedContract.salary_breakdown.reduce((s, i) => s + i.amount, 0).toLocaleString()}</span>
+                <span className="font-semibold whitespace-nowrap border-l pl-3">{t('합계')}</span>
+                <span className="font-mono font-semibold whitespace-nowrap border-l pl-3">
+                  {selectedContract.salary_breakdown.reduce((s, i) => s + i.amount, 0).toLocaleString()}
                 </span>
-              </span>
+              </div>
             </div>
           ) : '-'}
         </div>
