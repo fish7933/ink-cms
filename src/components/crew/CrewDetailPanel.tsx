@@ -63,6 +63,7 @@ import type { CrewPayrollHistoryRow, CrewPayslipWithDetails } from '@/types/crew
 import CrewPayslipDetailView from '@/components/crew-payroll/CrewPayslipDetailView';
 import { sickPayService } from '@/services/sick-pay.service';
 import type { CrewSickPayHistoryRow } from '@/types/sick-pay';
+import { getCrewAiEvaluations, getCrewAiEvaluationResult, saveCrewAiEvaluation, type CrewAiEvaluationLog } from '@/services/crew-ai-evaluation.service';
 
 i18n.addResourceBundle('en', 'CrewDetailPanel', en, true, true);
 
@@ -415,11 +416,14 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
   const [interviewDialogOpen, setInterviewDialogOpen] = useState(false);
   const [editingInterview, setEditingInterview] = useState<CrewInterviewLog | undefined>();
   // AI 선원 평가 (사용자 요청, 2026-12-03) — 기본정보/증서/승선경력/고과/상병기록을 종합해 선원을
-  // 평가하고 배치 적합 선박을 추천한다. 세션 중에만 유지(저장하지 않음) — 매번 "평가 실행"을
-  // 눌러야 최신 자료로 다시 분석한다.
+  // 평가하고 배치 적합 선박을 추천한다. 실행할 때마다 결과를 crew_ai_evaluations에 저장해
+  // 리스트로 관리하고, 과거 기록을 클릭하면 재호출 없이 그대로 불러온다(중복 AI 호출 비용 방지).
   const [aiEvalLoading, setAiEvalLoading] = useState(false);
   const [aiEvalError, setAiEvalError] = useState<string | null>(null);
   const [aiEvalResult, setAiEvalResult] = useState<CrewFitEvaluation | null>(null);
+  const [aiEvalLogs, setAiEvalLogs] = useState<CrewAiEvaluationLog[]>([]);
+  const [viewingAiEvalLogId, setViewingAiEvalLogId] = useState<string | null>(null);
+  const [viewingAiEvalLogLoading, setViewingAiEvalLogLoading] = useState(false);
 
   useEffect(() => {
     supabase.from('ranks').select('*').then(({ data }) => { if (data) setRanks(sortRanksByDisplayOrder(data)); });
@@ -622,7 +626,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
 
   const loadExtendedRecords = async (crewId: string) => {
     try {
-      const [sea, train, med, sal, evals, payroll, sickPay, interviews] = await Promise.all([
+      const [sea, train, med, sal, evals, payroll, sickPay, interviews, aiLogs] = await Promise.all([
         getSeaServiceRecords(crewId),
         getTrainingRecords(crewId),
         getMedicalRecords(crewId),
@@ -631,6 +635,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
         crewPayrollService.getCrewPayrollHistory(crewId),
         sickPayService.getCrewSickPayHistory(crewId),
         getCrewInterviewLogs(crewId),
+        getCrewAiEvaluations(crewId),
       ]);
       setSeaServiceRecords(sea);
       setTrainingRecords(train);
@@ -640,6 +645,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
       setPayrollHistory(payroll);
       setSickPayHistory(sickPay);
       setInterviewLogs(interviews);
+      setAiEvalLogs(aiLogs);
       const counts: Record<string, number> = {};
       evals.forEach(e => { if (e.sea_service_record_id) counts[e.sea_service_record_id] = (counts[e.sea_service_record_id] || 0) + 1; });
       setEvaluationCounts(counts);
@@ -729,6 +735,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
   const handleRunAiEvaluation = async () => {
     setAiEvalLoading(true);
     setAiEvalError(null);
+    setViewingAiEvalLogId(null);
     try {
       const currentRank = ranks.find(r => r.id === formData.rank_id);
       // 나이·BMI는 LLM이 암산하면 틀릴 수 있어 기존 계산 함수로 미리 정확히 계산해 숫자로
@@ -778,12 +785,37 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
       });
       if (fnError) throw fnError;
       if (res?.error) throw new Error(res.error);
-      setAiEvalResult(res?.data as CrewFitEvaluation);
+      const result = res?.data as CrewFitEvaluation;
+      setAiEvalResult(result);
+      const outputLanguage = i18n.language === 'en' ? 'en' : 'ko';
+      try {
+        const me = await getCurrentUser();
+        await saveCrewAiEvaluation(id!, me?.id || null, outputLanguage, result);
+        setAiEvalLogs(await getCrewAiEvaluations(id!));
+      } catch (saveErr) {
+        // 평가 결과 자체는 이미 화면에 떴으므로, 기록 저장 실패는 별도 토스트로만 알림(결과를 못 쓰게 막지 않음).
+        console.error('AI 평가 기록 저장 실패:', saveErr);
+        toast({ title: t('평가 기록 저장 실패'), description: t('이번 평가 결과는 화면에 표시되지만 목록에는 남지 않았습니다.'), variant: 'destructive' });
+      }
     } catch (e) {
       console.error(e);
       setAiEvalError(e instanceof Error ? e.message : String(e));
     } finally {
       setAiEvalLoading(false);
+    }
+  };
+
+  // 과거 평가 기록 클릭 — 재호출 없이 저장된 결과를 그대로 불러온다(사용자 요청 — 중복 AI 호출 비용 방지).
+  const handleViewAiEvalLog = async (logId: string) => {
+    setViewingAiEvalLogLoading(true);
+    setAiEvalError(null);
+    try {
+      const result = await getCrewAiEvaluationResult(logId);
+      if (!result) { setAiEvalError(t('저장된 평가 결과를 찾을 수 없습니다.')); return; }
+      setAiEvalResult(result as CrewFitEvaluation);
+      setViewingAiEvalLogId(logId);
+    } finally {
+      setViewingAiEvalLogLoading(false);
     }
   };
 
@@ -1289,6 +1321,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
               </TabsTrigger>
               <TabsTrigger value="ai_evaluation" className={CARD_TAB_CLASS}>
                 <Sparkles className="h-3 w-3 mr-1 text-blue-600" />{t('AI 선원 평가')}
+                {aiEvalLogs.length > 0 && <span className="ml-1 bg-blue-100 text-blue-700 rounded-full px-1.5">{aiEvalLogs.length}</span>}
               </TabsTrigger>
             </>
           )}
@@ -2225,7 +2258,44 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                   {aiEvalLoading ? t('분석 중... (1~2분 정도 걸릴 수 있습니다)') : aiEvalResult ? t('다시 평가') : t('AI 평가 실행')}
                 </Button>
               </div>
-              <p className="text-xs text-gray-400">{t('기본정보·증서·승선경력·고과·상병기록을 종합해 선원을 평가하고, 등록된 선박 중 배치하기 적합한 곳을 추천합니다. 결과는 저장되지 않으며, 매번 최신 자료로 다시 분석합니다.')}</p>
+              <p className="text-xs text-gray-400">{t('기본정보·증서·승선경력·고과·상병기록을 종합해 선원을 평가하고, 등록된 선박 중 배치하기 적합한 곳을 추천합니다. 실행할 때마다 결과가 아래 기록에 저장됩니다 — 중복 비용을 막으려면 과거 기록을 먼저 확인하세요.')}</p>
+
+              {aiEvalLogs.length > 0 && (
+                <Card>
+                  <CardHeader className="pb-2"><CardTitle className="text-xs text-gray-600">{t('평가 기록 ({{count}}건)', { count: aiEvalLogs.length })}</CardTitle></CardHeader>
+                  <CardContent className="p-0">
+                    <div className="overflow-x-auto no-scrollbar">
+                      <table className="w-full text-xs">
+                        <thead><tr className="border-b bg-gray-50">
+                          <th className="text-left p-2">{t('평가일시')}</th><th className="text-left p-2">{t('평가자')}</th>
+                        </tr></thead>
+                        <tbody>
+                          {aiEvalLogs.map(log => (
+                            <tr
+                              key={log.id}
+                              className={`border-b cursor-pointer hover:bg-gray-50 ${viewingAiEvalLogId === log.id ? 'bg-blue-50' : ''}`}
+                              onClick={() => handleViewAiEvalLog(log.id)}
+                            >
+                              <td className="p-2">{new Date(log.created_at).toLocaleString('ko-KR')}</td>
+                              <td className="p-2">{log.created_by_name}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              {viewingAiEvalLogId && aiEvalResult && !aiEvalLoading && (() => {
+                const log = aiEvalLogs.find(l => l.id === viewingAiEvalLogId);
+                return (
+                  <div className="flex items-center gap-2 text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded-md p-2.5">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    <span>{t('{{date}}에 {{name}}님이 실행한 평가 기록입니다.', { date: log ? new Date(log.created_at).toLocaleString('ko-KR') : '', name: log?.created_by_name || '' })}</span>
+                  </div>
+                );
+              })()}
 
               {aiEvalError && (
                 <div className="flex items-start gap-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-md p-3">
@@ -2233,11 +2303,17 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                 </div>
               )}
 
-              {!aiEvalResult && !aiEvalLoading && !aiEvalError && (
-                <div className="text-center py-10 text-sm text-gray-400 border-2 border-dashed rounded-md">{t('"AI 평가 실행" 버튼을 눌러 분석을 시작하세요.')}</div>
+              {viewingAiEvalLogLoading && (
+                <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
               )}
 
-              {aiEvalResult && (
+              {!aiEvalResult && !aiEvalLoading && !aiEvalError && !viewingAiEvalLogLoading && (
+                <div className="text-center py-10 text-sm text-gray-400 border-2 border-dashed rounded-md">
+                  {t(aiEvalLogs.length > 0 ? '위 기록을 클릭해 과거 평가를 보거나, "AI 평가 실행" 버튼을 눌러 새로 분석하세요.' : '"AI 평가 실행" 버튼을 눌러 분석을 시작하세요.')}
+                </div>
+              )}
+
+              {aiEvalResult && !viewingAiEvalLogLoading && (
                 <div className="space-y-3">
                   {/* 1. 신체/건강 조건 — 사용자가 가장 중요하다고 명시한 항목을 맨 먼저 보여준다. */}
                   <Card>
