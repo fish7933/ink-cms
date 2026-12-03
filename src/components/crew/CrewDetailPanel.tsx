@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import en from '@/i18n/locales/components/CrewDetailPanel/en.json';
-import { Save, Upload, User, X, Plus, Trash2, FileText, FileSpreadsheet, Edit2, Star, Stethoscope, Sparkles, Loader2 } from 'lucide-react';
+import { Save, Upload, User, X, Plus, Trash2, FileText, FileSpreadsheet, Edit2, Star, Stethoscope, Sparkles, Loader2, Printer, FileDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -63,7 +63,9 @@ import type { CrewPayrollHistoryRow, CrewPayslipWithDetails } from '@/types/crew
 import CrewPayslipDetailView from '@/components/crew-payroll/CrewPayslipDetailView';
 import { sickPayService } from '@/services/sick-pay.service';
 import type { CrewSickPayHistoryRow } from '@/types/sick-pay';
-import { getCrewAiEvaluations, getCrewAiEvaluationResult, saveCrewAiEvaluation, type CrewAiEvaluationLog } from '@/services/crew-ai-evaluation.service';
+import { getCrewAiEvaluations, getCrewAiEvaluationResult, saveCrewAiEvaluation, type CrewAiEvaluationLog, type CrewFitEvaluation } from '@/services/crew-ai-evaluation.service';
+import { generateAiCrewEvaluationDocx, aiCrewEvaluationDocxFileName } from '@/lib/ai-crew-evaluation-docx';
+import { downloadBlob } from '@/lib/download-blob';
 
 i18n.addResourceBundle('en', 'CrewDetailPanel', en, true, true);
 
@@ -121,26 +123,6 @@ interface Certificate {
   no_expiry?: boolean;
   file_path?: string;
   file_name?: string;
-}
-
-// evaluate-crew-fit Edge Function이 돌려주는 AI 선원 평가 결과(1:1 대응).
-interface CrewFitEvaluation {
-  bmi_assessment: string;
-  smoking_drinking_assessment: string;
-  physical_fitness_summary: string;
-  health_history_assessment: string;
-  health_risk_level: string;
-  certificate_overview: string;
-  certificate_items: { name: string; status: string; note: string }[];
-  career_assessment: string;
-  performance_assessment: string;
-  strengths: string[];
-  concerns: string[];
-  recommended_rank: string;
-  recommended_rank_reason: string;
-  overall_recommendation: string;
-  ship_recommendations: { ship_name: string; fit_score: number; reason: string }[];
-  summary: string;
 }
 
 interface Rank {
@@ -424,6 +406,11 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
   const [aiEvalLogs, setAiEvalLogs] = useState<CrewAiEvaluationLog[]>([]);
   const [viewingAiEvalLogId, setViewingAiEvalLogId] = useState<string | null>(null);
   const [viewingAiEvalLogLoading, setViewingAiEvalLogLoading] = useState(false);
+  // 지금 화면에 표시된 aiEvalResult가 어느 기록(crew_ai_evaluations.id)에 저장돼 있는지 —
+  // "과거 기록을 보는 중"인지와 무관하게(방금 실행한 결과도 저장되면 바로 값이 채워짐),
+  // PDF 출력/Word 다운로드 버튼이 어떤 기록을 내보낼지 알기 위해 둔다(사용자 요청 2026-12-03).
+  const [aiEvalLogId, setAiEvalLogId] = useState<string | null>(null);
+  const [downloadingAiEvalDocx, setDownloadingAiEvalDocx] = useState(false);
 
   useEffect(() => {
     supabase.from('ranks').select('*').then(({ data }) => { if (data) setRanks(sortRanksByDisplayOrder(data)); });
@@ -736,6 +723,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
     setAiEvalLoading(true);
     setAiEvalError(null);
     setViewingAiEvalLogId(null);
+    setAiEvalLogId(null);
     try {
       const currentRank = ranks.find(r => r.id === formData.rank_id);
       // 나이·BMI는 LLM이 암산하면 틀릴 수 있어 기존 계산 함수로 미리 정확히 계산해 숫자로
@@ -790,7 +778,8 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
       const outputLanguage = i18n.language === 'en' ? 'en' : 'ko';
       try {
         const me = await getCurrentUser();
-        await saveCrewAiEvaluation(id!, me?.id || null, outputLanguage, result);
+        const newLogId = await saveCrewAiEvaluation(id!, me?.id || null, outputLanguage, result);
+        setAiEvalLogId(newLogId);
         setAiEvalLogs(await getCrewAiEvaluations(id!));
       } catch (saveErr) {
         // 평가 결과 자체는 이미 화면에 떴으므로, 기록 저장 실패는 별도 토스트로만 알림(결과를 못 쓰게 막지 않음).
@@ -814,8 +803,38 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
       if (!result) { setAiEvalError(t('저장된 평가 결과를 찾을 수 없습니다.')); return; }
       setAiEvalResult(result as CrewFitEvaluation);
       setViewingAiEvalLogId(logId);
+      setAiEvalLogId(logId);
     } finally {
       setViewingAiEvalLogLoading(false);
+    }
+  };
+
+  // PDF 출력 — 사이드바/탭 없는 독립 인쇄 페이지를 새 탭으로 연다(이 코드베이스의 다른 인쇄
+  // 버튼들과 동일한 패턴: window.open(`/print/.../:id`)).
+  const handlePrintAiEval = () => {
+    if (!aiEvalLogId) return;
+    window.open(`/print/crew-ai-evaluations/${aiEvalLogId}`, '_blank');
+  };
+
+  // Word로 다운로드 — 서버 왕복 없이 화면에 이미 있는 결과로 바로 .docx를 만들어 받는다.
+  const handleDownloadAiEvalDocx = async () => {
+    if (!aiEvalResult || !aiEvalLogId) return;
+    setDownloadingAiEvalDocx(true);
+    try {
+      const log = aiEvalLogs.find(l => l.id === aiEvalLogId);
+      const outputLanguage = log?.output_language === 'en' ? 'en' : 'ko';
+      const evaluatedAt = log?.created_at || new Date().toISOString();
+      const blob = await generateAiCrewEvaluationDocx({
+        crewName: formData.name,
+        crewNameEnglish: formData.name_english,
+        evaluatedAt,
+        evaluatedByName: log?.created_by_name,
+        outputLanguage,
+        result: aiEvalResult,
+      });
+      downloadBlob(blob, aiCrewEvaluationDocxFileName(formData.name, evaluatedAt));
+    } finally {
+      setDownloadingAiEvalDocx(false);
     }
   };
 
@@ -2315,6 +2334,17 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
 
               {aiEvalResult && !viewingAiEvalLogLoading && (
                 <div className="space-y-3">
+                  {/* PDF 출력/Word 다운로드(사용자 요청 2026-12-03) — aiEvalLogId가 없으면(기록
+                      저장 실패) 내보낼 대상이 없으므로 버튼을 비활성화한다. */}
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1.5" disabled={!aiEvalLogId} onClick={handlePrintAiEval}>
+                      <Printer className="h-3 w-3" />{t('PDF로 출력')}
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1.5" disabled={!aiEvalLogId || downloadingAiEvalDocx} onClick={handleDownloadAiEvalDocx}>
+                      {downloadingAiEvalDocx ? <Loader2 className="h-3 w-3 animate-spin" /> : <FileDown className="h-3 w-3" />}
+                      {t('Word로 다운로드')}
+                    </Button>
+                  </div>
                   {/* 1. 신체/건강 조건 — 사용자가 가장 중요하다고 명시한 항목을 맨 먼저 보여준다. */}
                   <Card>
                     <CardHeader className="pb-2">
