@@ -34,6 +34,16 @@ export interface CrewMoveNotice {
   fromPlanName: string;
 }
 
+// 새 교대 계획 작성 시, 같은 선박으로 이미 결재가 완료되지 않은(임시저장/결재중) 계획이
+// 있는지 확인하는 용도 — 목록 화면의 getRotationPlans처럼 배정 내역까지 조인하지 않고
+// 가볍게 조회한다(사용자 요청 2026-12-03).
+export interface DraftRotationPlanSummary {
+  id: string;
+  plan_name: string;
+  status: 'draft' | 'pending_approval';
+  rotation_date: string;
+}
+
 interface DraftConflictRow {
   assignmentId: string;
   onCrewId: string | null;
@@ -110,6 +120,24 @@ export const rotationService = {
     );
 
     return plansWithAssignments;
+  },
+
+  /**
+   * 같은 선박으로 아직 결재가 완료되지 않은(임시저장/결재중) 교대 계획을 찾는다 — 새 계획을
+   * 작성하기 전에 "이 계획에 포함할지, 새로 작성할지" 물어보는 절차에 쓴다.
+   */
+  async getActiveDraftPlansForShip(shipId: string, excludePlanId?: string): Promise<DraftRotationPlanSummary[]> {
+    let query = supabase
+      .from('crew_rotation_plans')
+      .select('id, plan_name, status, rotation_date')
+      .eq('ship_id', shipId)
+      .is('deleted_at', null)
+      .in('status', ['draft', 'pending_approval'])
+      .order('created_at', { ascending: false });
+    if (excludePlanId) query = query.neq('id', excludePlanId);
+    const { data, error } = await query;
+    if (error) { console.error('Error fetching draft rotation plans for ship:', error); return []; }
+    return (data || []) as DraftRotationPlanSummary[];
   },
 
   /**

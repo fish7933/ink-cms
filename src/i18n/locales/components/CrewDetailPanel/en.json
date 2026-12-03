@@ -310,5 +310,9 @@
   "이번 평가 결과는 화면에 표시되지만 목록에는 남지 않았습니다.": "This result is shown on screen but was not added to the history list.",
   "저장된 평가 결과를 찾을 수 없습니다.": "Could not find the saved evaluation result.",
   "PDF로 출력": "Print as PDF",
-  "Word로 다운로드": "Download as Word"
+  "Word로 다운로드": "Download as Word",
+  "선박을 자동으로 찾지 못했습니다": "Could not auto-match the ship",
+  "교대 계획 작성 화면에서 선박을 직접 선택하세요.": "Please select the ship manually on the rotation plan screen.",
+  "교대 계획 작성": "Create Rotation Plan",
+  "교대계획 작성": "Create Rotation Plan"
 }

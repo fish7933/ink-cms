@@ -11,7 +11,8 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { supabase } from '@/lib/supabase';
 import { sortRanksByDisplayOrder } from '@/lib/rank-order';
-import { rotationService, type CrewReservation } from '@/services/rotation.service';
+import { rotationService, type CrewReservation, type DraftRotationPlanSummary } from '@/services/rotation.service';
+import DraftPlanConflictDialog from '@/components/rotation/DraftPlanConflictDialog';
 import { allowanceEligibilityService, type AllowanceEligibilityItem } from '@/services/allowance-eligibility.service';
 import { getPorts, findOrCreatePort } from '@/services/port.service';
 import { getEffectiveTemplateForShip, type SalaryTemplateWithItems } from '@/lib/salary-store';
@@ -170,6 +171,16 @@ export default function RotationPlanFormPage() {
 
   const preBoarding = (searchParams.get('boarding') || '').split(',').filter(Boolean);
   const preDisembark = (searchParams.get('disembark') || '').split(',').filter(Boolean);
+  // AI 추천 배치 선박 등 특정 선박을 바로 지정해 열 때 쓴다(선원의 현재 승선 선박과 무관).
+  const preShipId = searchParams.get('ship') || '';
+
+  // 같은 선박으로 이미 임시저장/결재중인 교대 계획이 있을 때 "포함할지, 새로 작성할지" 물어보는
+  // 절차(사용자 요청 2026-12-03) — 선원 리스트/AI 추천 배치 선박 등 어느 경로로 들어오든
+  // shipId가 정해지는 시점에 한 곳에서만 확인한다. 신규 작성 모드에서만 동작(수정 모드는 그
+  // 계획 자신의 선박이라 의미 없음), 한 번 "새로 작성"을 선택한 선박은 이 폼 안에서 다시 묻지 않음.
+  const [draftConflictPlans, setDraftConflictPlans] = useState<DraftRotationPlanSummary[]>([]);
+  const [draftConflictOpen, setDraftConflictOpen] = useState(false);
+  const dismissedShipIdsRef = useRef<Set<string>>(new Set());
 
   const BOARDING_CANDIDATE_STATUSES = ['registered', 'under_review', 'sent_to_owner', 'owner_approved', 'owner_rejected', 'standby', 'deployment_decided'];
   const getCrewStatus = (c: CrewWithDetails) => (c as CrewWithDetails & { status?: string }).status || c.current_status || '';
@@ -234,6 +245,33 @@ export default function RotationPlanFormPage() {
     setOwners(ownersData);
     setPorts(portsData);
 
+    // 승선자용 초기 필드: rank 자동, grade는 null (사용자 선택 필수). 신규 작성과(아래) "기존
+    // 계획에 포함" 병합(이 아래 editPlanId 분기)에서 공통으로 쓴다.
+    const initBoardingFields = (crewId: string, ownerObj?: Company): Partial<AssignmentRow> => {
+      const crew = crewById.get(crewId);
+      if (!crew) return {};
+      const rank = ranksById.get(crew.rank_id || '');
+      let contractMonths = '';
+      if (rank && ownerObj) {
+        const cm = calculateContractPeriod(rank.rank_category, ownerObj);
+        if (cm != null && cm > 0) contractMonths = String(cm);
+      }
+      return { boardingRankId: rank?.id || crew.rank_id || '', boardingGrade: null, ...(contractMonths ? { contractMonths } : {}) };
+    };
+
+    // 하선자용 초기 필드: rank + grade 모두 crew 데이터에서 그대로 삽입.
+    const initDisembarkFields = (crewId: string): Partial<AssignmentRow> => {
+      const crew = crewById.get(crewId);
+      if (!crew) return {};
+      const rank = ranksById.get(crew.rank_id || '');
+      const grade = ((crew as CrewWithDetails & { current_grade?: string }).current_grade) || null;
+      return { disembarkRankId: rank?.id || crew.rank_id || '', disembarkGrade: grade };
+    };
+
+    // 하선 사유는 90% 이상이 계약만료라, 새 행은 기본으로 그 값을 미리 선택해둔다(state인
+    // signOffReasons는 이 함수 실행 시점엔 아직 반영 전이라 방금 받아온 reasons를 직접 쓴다).
+    const defaultReasonId = reasons.find(r => r.name === '계약만료')?.id || '';
+
     // 임시저장(draft) 계획을 다시 열어 수정하는 경우 — 저장된 배정 내용을 그대로 불러와 채운다.
     if (editPlanId) {
       const existing = await rotationService.getRotationPlanById(editPlanId);
@@ -270,28 +308,52 @@ export default function RotationPlanFormPage() {
           ? { ...row, boardingRankId: row.disembarkRankId }
           : row;
 
-      const loadedRows: AssignmentRow[] = existing.assignments.length > 0
-        ? existing.assignments.map(a => fillBoardingRankFromDisembark(makeRow({
-            assignmentId: a.id,
-            boardingCrewId: a.on_crew_id,
-            boardingCrewName: a.on_crew_name || null,
-            boardingRankId: a.on_rank_id || '',
-            boardingGrade: a.on_rank_grade,
-            departureDate: a.on_departure_date || '',
-            boardingDate: a.embark_date || '',
-            disembarkCrewId: a.off_crew_id,
-            disembarkCrewName: a.off_crew_name || null,
-            disembarkRankId: a.off_rank_id || '',
-            disembarkGrade: a.off_rank_grade,
-            disembarkDate: a.off_disembark_date || '',
-            returnDate: a.off_return_date || '',
-            disembarkReasonId: a.off_sign_off_reason_id || '',
-            sickPayMonthlyAmount: a.off_sick_pay_monthly_amount != null ? String(a.off_sick_pay_monthly_amount) : '',
-            contractMonths: a.contract_months != null ? String(a.contract_months) : '',
-            notes: a.notes || '',
-          })))
-        : [makeRow()];
-      setRows(loadedRows);
+      const loadedRows: AssignmentRow[] = existing.assignments.map(a => fillBoardingRankFromDisembark(makeRow({
+        assignmentId: a.id,
+        boardingCrewId: a.on_crew_id,
+        boardingCrewName: a.on_crew_name || null,
+        boardingRankId: a.on_rank_id || '',
+        boardingGrade: a.on_rank_grade,
+        departureDate: a.on_departure_date || '',
+        boardingDate: a.embark_date || '',
+        disembarkCrewId: a.off_crew_id,
+        disembarkCrewName: a.off_crew_name || null,
+        disembarkRankId: a.off_rank_id || '',
+        disembarkGrade: a.off_rank_grade,
+        disembarkDate: a.off_disembark_date || '',
+        returnDate: a.off_return_date || '',
+        disembarkReasonId: a.off_sign_off_reason_id || '',
+        sickPayMonthlyAmount: a.off_sick_pay_monthly_amount != null ? String(a.off_sick_pay_monthly_amount) : '',
+        contractMonths: a.contract_months != null ? String(a.contract_months) : '',
+        notes: a.notes || '',
+      })));
+
+      // "이 계획에 포함" 선택으로 다른 화면(선원 리스트/AI 추천 배치 선박)에서 함께 넘어온
+      // 승선/하선 후보를 — 이미 이 계획에 배정되어 있지 않은 경우에만 — 새 행으로 추가한다
+      // (사용자 요청 2026-12-03).
+      const existingOnIds = new Set(existing.assignments.map(a => a.on_crew_id).filter(Boolean));
+      const existingOffIds = new Set(existing.assignments.map(a => a.off_crew_id).filter(Boolean));
+      const newBoarding = preBoarding.filter(cid => !existingOnIds.has(cid));
+      const newDisembark = preDisembark.filter(cid => !existingOffIds.has(cid));
+      const ownerObjForMerge = ownersData.find(o => o.id === existing.owner_id);
+      const mergedRows: AssignmentRow[] = [];
+      for (let i = 0; i < Math.max(newBoarding.length, newDisembark.length); i++) {
+        const bId = newBoarding[i] || null;
+        const dId = newDisembark[i] || null;
+        mergedRows.push(makeRow({
+          boardingCrewId: bId,
+          ...(bId ? initBoardingFields(bId, ownerObjForMerge) : {}),
+          disembarkCrewId: dId,
+          ...(dId ? initDisembarkFields(dId) : {}),
+          disembarkReasonId: defaultReasonId,
+        }));
+      }
+
+      const allLoadedRows = [...loadedRows, ...mergedRows];
+      setRows(allLoadedRows.length > 0 ? allLoadedRows : [makeRow()]);
+      if (mergedRows.length > 0) {
+        toast({ title: t('선원이 이 교대 계획에 추가되었습니다'), description: t('하단에 새 배정 행이 추가되었습니다 — 날짜·직급을 확인 후 저장하세요.') });
+      }
 
       const boardingForAllowance = existing.assignments
         .filter((a): a is typeof a & { on_crew_id: string; on_rank_id: string } => !!a.on_crew_id && !!a.on_rank_id)
@@ -315,32 +377,7 @@ export default function RotationPlanFormPage() {
       return;
     }
 
-    // 승선자용 초기 필드: rank 자동, grade는 null (사용자 선택 필수)
-    const initBoardingFields = (crewId: string, ownerObj?: Company, shipObj?: ShipType, fleetObj?: Fleet): Partial<AssignmentRow> => {
-      const crew = crewById.get(crewId);
-      if (!crew) return {};
-      const rank = ranksById.get(crew.rank_id || '');
-      let contractMonths = '';
-      if (rank && ownerObj) {
-        const cm = calculateContractPeriod(rank.rank_category, ownerObj);
-        if (cm != null && cm > 0) contractMonths = String(cm);
-      }
-      return { boardingRankId: rank?.id || crew.rank_id || '', boardingGrade: null, ...(contractMonths ? { contractMonths } : {}) };
-    };
-
-    // 하선자용 초기 필드: rank + grade 모두 crew 데이터에서 그대로 삽입
-    const initDisembarkFields = (crewId: string): Partial<AssignmentRow> => {
-      const crew = crewById.get(crewId);
-      if (!crew) return {};
-      const rank = ranksById.get(crew.rank_id || '');
-      const grade = ((crew as CrewWithDetails & { current_grade?: string }).current_grade) || null;
-      return { disembarkRankId: rank?.id || crew.rank_id || '', disembarkGrade: grade };
-    };
-
     // 행 초기화 (직급/등급 포함)
-    // 하선 사유는 90% 이상이 계약만료라, 새 행은 기본으로 그 값을 미리 선택해둔다(state인
-    // signOffReasons는 이 함수 실행 시점엔 아직 반영 전이라 방금 받아온 reasons를 직접 쓴다).
-    const defaultReasonId = reasons.find(r => r.name === '계약만료')?.id || '';
     const maxPre = Math.max(preBoarding.length, preDisembark.length);
     const initRows: AssignmentRow[] = [];
     for (let i = 0; i < Math.max(maxPre, 1); i++) {
@@ -356,19 +393,36 @@ export default function RotationPlanFormPage() {
     }
 
     // 선주/플릿/선박 자동 선택 대상 결정:
+    // 0) 특정 선박이 명시된 경우(예: AI 추천 배치 선박) → 그 선박 기준(최우선)
     // 1) 하선 선원이 지정된 경우 → 그 선원이 현재 승선 중인 선박 기준
     // 2) 승선 선원만 지정된 경우 → 등록 시 추천받은 선박(current_ship_id)이 있으면 그 선박 기준
-    const autoShipRef = preDisembark.length > 0
-      ? allCrew.find(c => c.id === preDisembark[0] && getCrewStatus(c) === 'onboard')
-      : preBoarding.length > 0
-        ? allCrew.find(c => c.id === preBoarding[0] && BOARDING_CANDIDATE_STATUSES.includes(getCrewStatus(c)))
-        : undefined;
+    let autoOwnerId: string | undefined;
+    let autoFleetId: string | undefined;
+    let autoShipId: string | undefined;
 
-    if (autoShipRef?.current_ship_id && autoShipRef?.owner_id && (!supervisedIds || supervisedIds.has(autoShipRef.current_ship_id))) {
-      const autoOwnerId = autoShipRef.owner_id;
-      const autoFleetId = autoShipRef.fleet_id || '';
-      const autoShipId = autoShipRef.current_ship_id;
+    if (preShipId) {
+      const { data: preShip } = await supabase.from('ships').select('id, owner_id, fleet_id').eq('id', preShipId).single();
+      if (preShip && (!supervisedIds || supervisedIds.has(preShip.id))) {
+        autoOwnerId = preShip.owner_id;
+        autoFleetId = preShip.fleet_id || undefined;
+        autoShipId = preShip.id;
+      }
+    }
 
+    if (!autoShipId) {
+      const autoShipRef = preDisembark.length > 0
+        ? allCrew.find(c => c.id === preDisembark[0] && getCrewStatus(c) === 'onboard')
+        : preBoarding.length > 0
+          ? allCrew.find(c => c.id === preBoarding[0] && BOARDING_CANDIDATE_STATUSES.includes(getCrewStatus(c)))
+          : undefined;
+      if (autoShipRef?.current_ship_id && autoShipRef?.owner_id && (!supervisedIds || supervisedIds.has(autoShipRef.current_ship_id))) {
+        autoOwnerId = autoShipRef.owner_id;
+        autoFleetId = autoShipRef.fleet_id || undefined;
+        autoShipId = autoShipRef.current_ship_id;
+      }
+    }
+
+    if (autoShipId && autoOwnerId) {
       const [fleetsRes, shipsRes] = await Promise.all([
         supabase.from('fleets').select('*').eq('owner_id', autoOwnerId).order('name'),
         supabase.from('ships').select('*').eq('owner_id', autoOwnerId).order('name'),
@@ -376,20 +430,18 @@ export default function RotationPlanFormPage() {
       const loadedFleets: Fleet[] = fleetsRes.data || [];
       const loadedShips: ShipType[] = shipsRes.data || [];
       const ownerObj = ownersData.find(o => o.id === autoOwnerId);
-      const shipObj = loadedShips.find(s => s.id === autoShipId);
-      const fleetObj = loadedFleets.find(f => f.id === autoFleetId);
 
       setFleets(loadedFleets);
       setShips(loadedShips);
       setOwnerId(autoOwnerId);
-      setFleetId(autoFleetId);
+      setFleetId(autoFleetId || '');
       setShipId(autoShipId);
 
-      // 승선자 있으면 계약개월 재계산 (이제 owner/ship 정보 있음)
+      // 승선자 있으면 계약개월 재계산 (이제 owner 정보 있음)
       if (preBoarding.length > 0 && ownerObj) {
         for (const row of initRows) {
           if (row.boardingCrewId) {
-            const fields = initBoardingFields(row.boardingCrewId, ownerObj, shipObj, fleetObj);
+            const fields = initBoardingFields(row.boardingCrewId, ownerObj);
             Object.assign(row, fields);
           }
         }
@@ -422,6 +474,35 @@ export default function RotationPlanFormPage() {
     if (!shipId) { setEffectiveTemplate(null); return; }
     getEffectiveTemplateForShip(shipId).then(setEffectiveTemplate);
   }, [shipId]);
+
+  // 같은 선박으로 이미 임시저장/결재중인 교대 계획이 있는지 확인 — shipId가 정해질 때마다
+  // (자동 선택/수동 선택 모두) 검사한다. 수정 모드는 그 계획 자신이 대상 선박이라 항상
+  // 제외되고(= 호출 자체를 안 함), 한 번 이 폼에서 "새로 작성"을 선택한 선박은 다시 묻지 않는다.
+  useEffect(() => {
+    if (isEditMode || !shipId || dismissedShipIdsRef.current.has(shipId)) return;
+    let cancelled = false;
+    rotationService.getActiveDraftPlansForShip(shipId).then(plans => {
+      if (cancelled || plans.length === 0) return;
+      setDraftConflictPlans(plans);
+      setDraftConflictOpen(true);
+    });
+    return () => { cancelled = true; };
+  }, [shipId, isEditMode]);
+
+  const handleUseExistingDraftPlan = (planId: string) => {
+    setDraftConflictOpen(false);
+    const qs = [
+      preBoarding.length > 0 ? `boarding=${preBoarding.join(',')}` : '',
+      preDisembark.length > 0 ? `disembark=${preDisembark.join(',')}` : '',
+    ].filter(Boolean).join('&');
+    openTab(`/crew-rotation/${planId}/edit${qs ? `?${qs}` : ''}`, t('교대계획 작성'));
+    if (activeTabId) closeTab(activeTabId);
+  };
+
+  const handleCreateNewDraftPlanAnyway = () => {
+    dismissedShipIdsRef.current.add(shipId);
+    setDraftConflictOpen(false);
+  };
 
   useEffect(() => {
     if (!shipId || isEditMode) return;
@@ -1346,6 +1427,13 @@ export default function RotationPlanFormPage() {
             ? { targetShipId: shipId, targetEmbarkDate: rows.find(r => r.id === rowPicker?.rowId)?.boardingDate || undefined, targetRankId: rowPickerDefaultRankId() }
             : undefined
         }
+      />
+      <DraftPlanConflictDialog
+        open={draftConflictOpen}
+        shipName={ships.find(s => s.id === shipId)?.name || ''}
+        plans={draftConflictPlans}
+        onChoosePlan={handleUseExistingDraftPlan}
+        onCreateNew={handleCreateNewDraftPlanAnyway}
       />
     </div>
   );

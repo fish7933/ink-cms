@@ -263,7 +263,7 @@ const CARD_TAB_CLASS =
 export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewDetailPanelProps) {
   const { t, i18n } = useTranslation('CrewDetailPanel');
   const { toast } = useToast();
-  const { activeTabId, updateTab, tabs } = useTabContext();
+  const { activeTabId, updateTab, tabs, openNewTab } = useTabContext();
   const panelRef = useRef<HTMLDivElement>(null);
 
   const scrollToTop = useCallback(() => {
@@ -904,6 +904,19 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
     const norm = shipName.trim().toLowerCase();
     if (!norm) return undefined;
     return allShips.find(s => s.name.trim().toLowerCase() === norm);
+  };
+
+  // AI 추천 배치 선박에서 바로 교대 계획을 작성 — 선박명이 우리 선박 목록과 매칭되면 선박까지
+  // 미리 채운 작성 화면을 새 탭으로 연다(사용자 요청 2026-12-03). 같은 선박으로 이미
+  // 임시저장/결재중인 계획이 있으면 그 작성 화면에서 포함/신규 여부를 물어본다.
+  const handleCreateRotationPlanForShip = (shipName: string) => {
+    if (!id) return;
+    const ship = matchManagedShip(shipName);
+    if (!ship) {
+      toast({ title: t('선박을 자동으로 찾지 못했습니다'), description: t('교대 계획 작성 화면에서 선박을 직접 선택하세요.') });
+    }
+    const qs = ship ? `boarding=${id}&ship=${ship.id}` : `boarding=${id}`;
+    openNewTab(`/crew-rotation/new?${qs}`, t('교대계획 작성'), true);
   };
 
   const parseBool = (val: string): boolean | null => val === 'yes' ? true : val === 'no' ? false : null;
@@ -2502,6 +2515,9 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                                   <div className="text-sm font-medium text-gray-800">{rec.ship_name}</div>
                                   <div className="text-xs text-gray-500 mt-0.5"><Highlighted text={rec.reason} /></div>
                                 </div>
+                                <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1.5 shrink-0" onClick={() => handleCreateRotationPlanForShip(rec.ship_name)}>
+                                  {t('교대 계획 작성')}
+                                </Button>
                               </div>
                             ))}
                         </div>
