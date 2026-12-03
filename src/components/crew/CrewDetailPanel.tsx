@@ -67,6 +67,13 @@ import type { CrewSickPayHistoryRow } from '@/types/sick-pay';
 i18n.addResourceBundle('en', 'CrewDetailPanel', en, true, true);
 
 const REC_LABELS: Record<string, string> = { highly_recommend: '강력 추천', recommend: '추천', neutral: '보통', not_recommend: '비추천' };
+// AI 선원 평가(overall_recommendation)용 — 고과(REC_LABELS)와 값 체계가 달라(caution 포함) 별도로 둔다.
+const AI_REC_LABELS: Record<string, { label: string; color: string }> = {
+  highly_recommend: { label: '강력 추천', color: 'bg-green-100 text-green-700' },
+  recommend: { label: '추천', color: 'bg-blue-100 text-blue-700' },
+  neutral: { label: '보통', color: 'bg-gray-100 text-gray-700' },
+  caution: { label: '신중 검토 필요', color: 'bg-amber-100 text-amber-700' },
+};
 
 interface EmergencyContact {
   name: string;
@@ -84,6 +91,19 @@ interface Certificate {
   no_expiry?: boolean;
   file_path?: string;
   file_name?: string;
+}
+
+// evaluate-crew-fit Edge Function이 돌려주는 AI 선원 평가 결과(1:1 대응).
+interface CrewFitEvaluation {
+  summary: string;
+  strengths: string[];
+  concerns: string[];
+  certificate_status: string;
+  health_status: string;
+  recommended_rank: string;
+  recommended_rank_reason: string;
+  overall_recommendation: string;
+  ship_recommendations: { ship_name: string; fit_score: number; reason: string }[];
 }
 
 interface Rank {
@@ -358,6 +378,12 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
   const [interviewLogs, setInterviewLogs] = useState<CrewInterviewLogWithDetails[]>([]);
   const [interviewDialogOpen, setInterviewDialogOpen] = useState(false);
   const [editingInterview, setEditingInterview] = useState<CrewInterviewLog | undefined>();
+  // AI 선원 평가 (사용자 요청, 2026-12-03) — 기본정보/증서/승선경력/고과/상병기록을 종합해 선원을
+  // 평가하고 배치 적합 선박을 추천한다. 세션 중에만 유지(저장하지 않음) — 매번 "평가 실행"을
+  // 눌러야 최신 자료로 다시 분석한다.
+  const [aiEvalLoading, setAiEvalLoading] = useState(false);
+  const [aiEvalError, setAiEvalError] = useState<string | null>(null);
+  const [aiEvalResult, setAiEvalResult] = useState<CrewFitEvaluation | null>(null);
 
   useEffect(() => {
     supabase.from('ranks').select('*').then(({ data }) => { if (data) setRanks(sortRanksByDisplayOrder(data)); });
@@ -660,6 +686,61 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
   const handleDeleteSalary = async (recordId: string) => {
     if (!confirm(t('이 급여 기록을 삭제하시겠습니까?'))) return;
     try { await deleteCrewSalaryRecord(recordId); loadExtendedRecords(id!); toast({ title: t('삭제 완료') }); } catch { toast({ title: t('삭제 실패'), variant: 'destructive' }); }
+  };
+
+  // AI 선원 평가 실행 — 기본정보/증서/승선경력/고과/상병기록 + 등록된 선박 목록을 보내
+  // 종합 평가와 배치 추천 선박을 받는다. 저장하지 않으므로 탭을 벗어나면 결과가 사라진다.
+  const handleRunAiEvaluation = async () => {
+    setAiEvalLoading(true);
+    setAiEvalError(null);
+    try {
+      const currentRank = ranks.find(r => r.id === formData.rank_id);
+      const { data: res, error: fnError } = await supabase.functions.invoke('evaluate-crew-fit', {
+        body: {
+          crewInfo: {
+            name: formData.name, name_english: formData.name_english, nationality: formData.nationality,
+            date_of_birth: formData.date_of_birth,
+            current_rank: currentRank ? `${currentRank.rank_code} (${currentRank.name})` : '',
+            english_read_write: formData.english_read_write, english_speak_listen: formData.english_speak_listen,
+            job_ability: formData.job_ability, motivation: formData.motivation,
+            previous_illness: formData.previous_illness, smoking: formData.smoking, drinking: formData.drinking,
+          },
+          certificates: certificates.map(c => ({
+            name: c.name, number: c.number || '', issued_date: c.issued_date || '', expiry_date: c.expiry_date || '', no_expiry: !!c.no_expiry,
+          })),
+          seaServiceRecords: seaServiceRecords.map(r => ({
+            ship_name: r.ship_name, ship_type: r.ship_type || '', rank: r.rank, rank_grade: r.rank_grade || '',
+            sign_on_date: r.sign_on_date, sign_off_date: r.sign_off_date || '', sign_off_reason: r.sign_off_reason_name || r.sign_off_reason || '',
+            record_type: r.record_type, owner_company_name: r.owner_company_name || '',
+          })),
+          evaluations: evaluations.map(e => ({
+            period: `${e.evaluation_period_start} ~ ${e.evaluation_period_end}`,
+            overall_rating: e.overall_rating ?? '', professional_knowledge: e.professional_knowledge ?? '',
+            work_performance: e.work_performance ?? '', safety_awareness: e.safety_awareness ?? '',
+            teamwork: e.teamwork ?? '', leadership: e.leadership ?? '', communication: e.communication ?? '',
+            discipline: e.discipline ?? '', reliability: e.reliability ?? '',
+            recommendation: e.recommendation || '', strengths: e.strengths || '',
+            areas_for_improvement: e.areas_for_improvement || '', comments: e.comments || '',
+          })),
+          medicalRecords: medicalRecords.map(m => ({
+            record_date: m.record_date, record_type: m.record_type, diagnosis: m.diagnosis,
+            fitness_status: m.fitness_status || '', days_off_duty: m.days_off_duty ?? '',
+            follow_up_required: !!m.follow_up_required,
+          })),
+          availableShips: allShips.filter(s => s.is_active !== false).map(s => ({
+            name: s.name, ship_type: s.ship_type || '', flag: s.flag || '', gross_tonnage: s.gross_tonnage ?? '', dwt: s.dwt ?? '', built_year: s.built_year ?? '',
+          })),
+        },
+      });
+      if (fnError) throw fnError;
+      if (res?.error) throw new Error(res.error);
+      setAiEvalResult(res?.data as CrewFitEvaluation);
+    } catch (e) {
+      console.error(e);
+      setAiEvalError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAiEvalLoading(false);
+    }
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1161,6 +1242,9 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
               </TabsTrigger>
               <TabsTrigger value="interviews" className={CARD_TAB_CLASS}>
                 {t('면담일지')}{interviewLogs.length > 0 && <span className="ml-1 bg-teal-100 text-teal-700 rounded-full px-1.5">{interviewLogs.length}</span>}
+              </TabsTrigger>
+              <TabsTrigger value="ai_evaluation" className={CARD_TAB_CLASS}>
+                <Sparkles className="h-3 w-3 mr-1 text-blue-600" />{t('AI 선원 평가')}
               </TabsTrigger>
             </>
           )}
@@ -2044,6 +2128,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
         )}
 
         {!isNew && (
+          <>
           <TabsContent value="interviews" className="mt-3 data-[state=inactive]:hidden">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -2086,6 +2171,124 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
               onSuccess={() => { loadExtendedRecords(id!); loadCrew(id!); }}
             />
           </TabsContent>
+
+          <TabsContent value="ai_evaluation" className="mt-3 data-[state=inactive]:hidden">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold flex items-center gap-1.5"><Sparkles className="h-4 w-4 text-blue-600" />{t('AI 선원 평가')}</span>
+                <Button type="button" size="sm" onClick={handleRunAiEvaluation} disabled={aiEvalLoading} className="h-7 text-xs gap-1.5">
+                  {aiEvalLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                  {aiEvalLoading ? t('분석 중... (1~2분 정도 걸릴 수 있습니다)') : aiEvalResult ? t('다시 평가') : t('AI 평가 실행')}
+                </Button>
+              </div>
+              <p className="text-xs text-gray-400">{t('기본정보·증서·승선경력·고과·상병기록을 종합해 선원을 평가하고, 등록된 선박 중 배치하기 적합한 곳을 추천합니다. 결과는 저장되지 않으며, 매번 최신 자료로 다시 분석합니다.')}</p>
+
+              {aiEvalError && (
+                <div className="flex items-start gap-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-md p-3">
+                  <span>{t('평가 실패')}: {aiEvalError}</span>
+                </div>
+              )}
+
+              {!aiEvalResult && !aiEvalLoading && !aiEvalError && (
+                <div className="text-center py-10 text-sm text-gray-400 border-2 border-dashed rounded-md">{t('"AI 평가 실행" 버튼을 눌러 분석을 시작하세요.')}</div>
+              )}
+
+              {aiEvalResult && (
+                <div className="space-y-3">
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-sm">{t('종합 평가')}</CardTitle>
+                        {aiEvalResult.overall_recommendation && AI_REC_LABELS[aiEvalResult.overall_recommendation] && (
+                          <Badge className={`text-xs font-normal ${AI_REC_LABELS[aiEvalResult.overall_recommendation].color}`}>
+                            {AI_REC_LABELS[aiEvalResult.overall_recommendation].label}
+                          </Badge>
+                        )}
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <p className="text-sm text-gray-700 leading-relaxed">{aiEvalResult.summary}</p>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <p className="text-xs font-medium text-gray-500 mb-1">{t('자격증 상태')}</p>
+                          <p className="text-xs text-gray-600">{aiEvalResult.certificate_status}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-medium text-gray-500 mb-1">{t('건강 상태')}</p>
+                          <p className="text-xs text-gray-600">{aiEvalResult.health_status}</p>
+                        </div>
+                      </div>
+                      {aiEvalResult.recommended_rank && (
+                        <div className="p-2.5 bg-blue-50 rounded-md border border-blue-100">
+                          <p className="text-xs font-medium text-blue-900">{t('추천 직급')}: {aiEvalResult.recommended_rank}</p>
+                          {aiEvalResult.recommended_rank_reason && <p className="text-xs text-blue-700 mt-0.5">{aiEvalResult.recommended_rank_reason}</p>}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <Card>
+                      <CardHeader className="pb-2"><CardTitle className="text-xs text-emerald-700">{t('강점')}</CardTitle></CardHeader>
+                      <CardContent>
+                        {aiEvalResult.strengths.length === 0 ? (
+                          <p className="text-xs text-gray-400">{t('없음')}</p>
+                        ) : (
+                          <ul className="space-y-1">
+                            {aiEvalResult.strengths.map((s, i) => (
+                              <li key={i} className="text-xs text-gray-700 flex gap-1.5"><span className="text-emerald-500">•</span>{s}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardHeader className="pb-2"><CardTitle className="text-xs text-amber-700">{t('우려 사항')}</CardTitle></CardHeader>
+                      <CardContent>
+                        {aiEvalResult.concerns.length === 0 ? (
+                          <p className="text-xs text-gray-400">{t('없음')}</p>
+                        ) : (
+                          <ul className="space-y-1">
+                            {aiEvalResult.concerns.map((s, i) => (
+                              <li key={i} className="text-xs text-gray-700 flex gap-1.5"><span className="text-amber-500">•</span>{s}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  <Card>
+                    <CardHeader className="pb-2"><CardTitle className="text-sm">{t('추천 배치 선박')}</CardTitle></CardHeader>
+                    <CardContent>
+                      {aiEvalResult.ship_recommendations.length === 0 ? (
+                        <p className="text-xs text-gray-400">{t('추천할 만한 선박이 없습니다.')}</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {aiEvalResult.ship_recommendations
+                            .slice()
+                            .sort((a, b) => b.fit_score - a.fit_score)
+                            .map((rec, i) => (
+                              <div key={i} className="p-2.5 rounded-md border border-gray-100 flex items-start gap-3">
+                                <div className="shrink-0 w-12 text-center">
+                                  <div className="text-base font-bold text-blue-700">{rec.fit_score}</div>
+                                  <div className="text-[10px] text-gray-400">{t('적합도')}</div>
+                                </div>
+                                <div className="flex-1">
+                                  <div className="text-sm font-medium text-gray-800">{rec.ship_name}</div>
+                                  <div className="text-xs text-gray-500 mt-0.5">{rec.reason}</div>
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+            </div>
+          </TabsContent>
+          </>
         )}
         </div>
       </Tabs>
