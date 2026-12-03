@@ -40,6 +40,7 @@
   "자동 계산되거나 직접 입력 가능": "Automatically calculated, or can be entered manually.",
   "선박 분류:": "Ship Classification:",
   "이 선종에는 등록된 크기분류 기준이 없어 자동 분류되지 않습니다. 선종/크기분류 관리에서 추가할 수 있습니다.": "No size classification is registered for this ship type, so it cannot be auto-classified. You can add one in Ship Type / Size Classification Management.",
+  "총톤수(GT)·재화중량톤수(DWT)가 입력되지 않아 선박 크기를 자동 분류할 수 없습니다.": "Gross tonnage (GT) and deadweight (DWT) are not entered, so the ship size cannot be auto-classified.",
   "배정된 급여 템플릿:": "Assigned Salary Template:",
   "미배정": "Unassigned",
   "선박 > 플릿 > 선주 순으로 배정된 템플릿이 적용됩니다. 배정은 급여 템플릿 관리 화면에서 변경할 수 있습니다.": "The template assigned at the ship, then fleet, then owner level is applied in that order. The assignment can be changed in the Salary Template Management screen.",
