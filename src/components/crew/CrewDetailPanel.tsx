@@ -74,6 +74,35 @@ const AI_REC_LABELS: Record<string, { label: string; color: string }> = {
   neutral: { label: '보통', color: 'bg-gray-100 text-gray-700' },
   caution: { label: '신중 검토 필요', color: 'bg-amber-100 text-amber-700' },
 };
+const HEALTH_RISK_LABELS: Record<string, { label: string; color: string }> = {
+  low: { label: '낮음', color: 'bg-green-100 text-green-700' },
+  medium: { label: '보통', color: 'bg-amber-100 text-amber-700' },
+  high: { label: '높음', color: 'bg-red-100 text-red-700' },
+};
+const CERT_STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  valid: { label: '유효', color: 'bg-green-100 text-green-700' },
+  expiring_soon: { label: '만료 임박', color: 'bg-amber-100 text-amber-700' },
+  expired: { label: '만료', color: 'bg-red-100 text-red-700' },
+  unknown: { label: '확인 필요', color: 'bg-gray-100 text-gray-700' },
+};
+
+// AI 평가 문구 안의 마크다운 굵게(**텍스트**) 표시를 하이라이트로 렌더링(사용자 요청,
+// 2026-12-03) — 빠르게 훑어봐도 핵심 위험신호/결론이 눈에 띄도록.
+function Highlighted({ text }: { text: string }) {
+  if (!text) return null;
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.startsWith('**') && part.endsWith('**') ? (
+          <mark key={i} className="bg-yellow-100 text-amber-900 font-semibold px-0.5 rounded-sm">{part.slice(2, -2)}</mark>
+        ) : (
+          <span key={i}>{part}</span>
+        )
+      )}
+    </>
+  );
+}
 
 interface EmergencyContact {
   name: string;
@@ -95,15 +124,22 @@ interface Certificate {
 
 // evaluate-crew-fit Edge Function이 돌려주는 AI 선원 평가 결과(1:1 대응).
 interface CrewFitEvaluation {
-  summary: string;
+  bmi_assessment: string;
+  smoking_drinking_assessment: string;
+  physical_fitness_summary: string;
+  health_history_assessment: string;
+  health_risk_level: string;
+  certificate_overview: string;
+  certificate_items: { name: string; status: string; note: string }[];
+  career_assessment: string;
+  performance_assessment: string;
   strengths: string[];
   concerns: string[];
-  certificate_status: string;
-  health_status: string;
   recommended_rank: string;
   recommended_rank_reason: string;
   overall_recommendation: string;
   ship_recommendations: { ship_name: string; fit_score: number; reason: string }[];
+  summary: string;
 }
 
 interface Rank {
@@ -695,11 +731,16 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
     setAiEvalError(null);
     try {
       const currentRank = ranks.find(r => r.id === formData.rank_id);
+      // 나이·BMI는 LLM이 암산하면 틀릴 수 있어 기존 계산 함수로 미리 정확히 계산해 숫자로
+      // 넘긴다(사용자 요청, 2026-12-03) — AI는 "그 수치를 어떻게 해석할지"만 판단한다.
+      const age = formData.date_of_birth ? calculateAge(formData.date_of_birth) : 0;
+      const bmiStr = calculateBMI(formData.height, formData.weight);
       const { data: res, error: fnError } = await supabase.functions.invoke('evaluate-crew-fit', {
         body: {
           crewInfo: {
             name: formData.name, name_english: formData.name_english, nationality: formData.nationality,
-            date_of_birth: formData.date_of_birth,
+            date_of_birth: formData.date_of_birth, age,
+            height_cm: formData.height || '', weight_kg: formData.weight || '', bmi: bmiStr ? Number(bmiStr) : 0,
             current_rank: currentRank ? `${currentRank.rank_code} (${currentRank.name})` : '',
             english_read_write: formData.english_read_write, english_speak_listen: formData.english_speak_listen,
             job_ability: formData.job_ability, motivation: formData.motivation,
@@ -730,6 +771,9 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
           availableShips: allShips.filter(s => s.is_active !== false).map(s => ({
             name: s.name, ship_type: s.ship_type || '', flag: s.flag || '', gross_tonnage: s.gross_tonnage ?? '', dwt: s.dwt ?? '', built_year: s.built_year ?? '',
           })),
+          // 화면 언어 토글에 맞춰 AI가 쓰는 문장 자체도 그 언어로 나오게 한다(사용자 요청,
+          // 2026-12-03) — 라벨만 번역되고 AI 코멘트는 항상 한국어면 외국인 사용자가 못 알아봄.
+          outputLanguage: i18n.language === 'en' ? 'en' : 'ko',
         },
       });
       if (fnError) throw fnError;
@@ -2195,38 +2239,88 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
 
               {aiEvalResult && (
                 <div className="space-y-3">
+                  {/* 1. 신체/건강 조건 — 사용자가 가장 중요하다고 명시한 항목을 맨 먼저 보여준다. */}
                   <Card>
                     <CardHeader className="pb-2">
                       <div className="flex items-center justify-between">
-                        <CardTitle className="text-sm">{t('종합 평가')}</CardTitle>
-                        {aiEvalResult.overall_recommendation && AI_REC_LABELS[aiEvalResult.overall_recommendation] && (
-                          <Badge className={`text-xs font-normal ${AI_REC_LABELS[aiEvalResult.overall_recommendation].color}`}>
-                            {AI_REC_LABELS[aiEvalResult.overall_recommendation].label}
+                        <CardTitle className="text-sm">{t('신체/건강 조건')}</CardTitle>
+                        {aiEvalResult.health_risk_level && HEALTH_RISK_LABELS[aiEvalResult.health_risk_level] && (
+                          <Badge className={`text-xs font-normal ${HEALTH_RISK_LABELS[aiEvalResult.health_risk_level].color}`}>
+                            {t('건강 리스크')}: {t(HEALTH_RISK_LABELS[aiEvalResult.health_risk_level].label)}
                           </Badge>
                         )}
                       </div>
                     </CardHeader>
-                    <CardContent className="space-y-3">
-                      <p className="text-sm text-gray-700 leading-relaxed">{aiEvalResult.summary}</p>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <p className="text-xs font-medium text-gray-500 mb-1">{t('자격증 상태')}</p>
-                          <p className="text-xs text-gray-600">{aiEvalResult.certificate_status}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs font-medium text-gray-500 mb-1">{t('건강 상태')}</p>
-                          <p className="text-xs text-gray-600">{aiEvalResult.health_status}</p>
-                        </div>
+                    <CardContent className="space-y-2.5">
+                      <div>
+                        <p className="text-xs font-medium text-gray-500 mb-0.5">{t('나이·체형(BMI)')}</p>
+                        <p className="text-xs text-gray-700 leading-relaxed"><Highlighted text={aiEvalResult.bmi_assessment} /></p>
                       </div>
-                      {aiEvalResult.recommended_rank && (
-                        <div className="p-2.5 bg-blue-50 rounded-md border border-blue-100">
-                          <p className="text-xs font-medium text-blue-900">{t('추천 직급')}: {aiEvalResult.recommended_rank}</p>
-                          {aiEvalResult.recommended_rank_reason && <p className="text-xs text-blue-700 mt-0.5">{aiEvalResult.recommended_rank_reason}</p>}
+                      <div>
+                        <p className="text-xs font-medium text-gray-500 mb-0.5">{t('흡연·음주')}</p>
+                        <p className="text-xs text-gray-700 leading-relaxed"><Highlighted text={aiEvalResult.smoking_drinking_assessment} /></p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium text-gray-500 mb-0.5">{t('상병(부상/질병) 이력')}</p>
+                        <p className="text-xs text-gray-700 leading-relaxed"><Highlighted text={aiEvalResult.health_history_assessment} /></p>
+                      </div>
+                      <div className="pt-2 border-t">
+                        <p className="text-xs text-gray-700 leading-relaxed"><Highlighted text={aiEvalResult.physical_fitness_summary} /></p>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* 2. 자격증 상태 — 그리드 형식(사용자 요청). */}
+                  <Card>
+                    <CardHeader className="pb-2"><CardTitle className="text-sm">{t('자격증 상태')}</CardTitle></CardHeader>
+                    <CardContent>
+                      <p className="text-xs text-gray-600 mb-2"><Highlighted text={aiEvalResult.certificate_overview} /></p>
+                      {aiEvalResult.certificate_items.length === 0 ? (
+                        <p className="text-xs text-gray-400">{t('없음')}</p>
+                      ) : (
+                        <div className="overflow-x-auto no-scrollbar">
+                          <table className="w-full text-xs">
+                            <thead><tr className="border-b bg-gray-50">
+                              <th className="text-left p-1.5">{t('증서명')}</th>
+                              <th className="text-left p-1.5 w-20">{t('상태')}</th>
+                              <th className="text-left p-1.5">{t('비고')}</th>
+                            </tr></thead>
+                            <tbody>
+                              {aiEvalResult.certificate_items.map((item, i) => (
+                                <tr key={i} className="border-b">
+                                  <td className="p-1.5 font-medium text-gray-800">{item.name}</td>
+                                  <td className="p-1.5">
+                                    {CERT_STATUS_LABELS[item.status] ? (
+                                      <Badge className={`text-[11px] font-normal ${CERT_STATUS_LABELS[item.status].color}`}>{t(CERT_STATUS_LABELS[item.status].label)}</Badge>
+                                    ) : item.status}
+                                  </td>
+                                  <td className="p-1.5 text-gray-500"><Highlighted text={item.note} /></td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
                         </div>
                       )}
                     </CardContent>
                   </Card>
 
+                  {/* 3. 경력 평가 */}
+                  <Card>
+                    <CardHeader className="pb-2"><CardTitle className="text-sm">{t('승선경력 평가')}</CardTitle></CardHeader>
+                    <CardContent>
+                      <p className="text-xs text-gray-700 leading-relaxed"><Highlighted text={aiEvalResult.career_assessment} /></p>
+                    </CardContent>
+                  </Card>
+
+                  {/* 4. 고과 기반 평가 */}
+                  <Card>
+                    <CardHeader className="pb-2"><CardTitle className="text-sm">{t('고과 기반 평가')}</CardTitle></CardHeader>
+                    <CardContent>
+                      <p className="text-xs text-gray-700 leading-relaxed"><Highlighted text={aiEvalResult.performance_assessment} /></p>
+                    </CardContent>
+                  </Card>
+
+                  {/* 5. 강점 / 우려사항 */}
                   <div className="grid grid-cols-2 gap-3">
                     <Card>
                       <CardHeader className="pb-2"><CardTitle className="text-xs text-emerald-700">{t('강점')}</CardTitle></CardHeader>
@@ -2236,7 +2330,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                         ) : (
                           <ul className="space-y-1">
                             {aiEvalResult.strengths.map((s, i) => (
-                              <li key={i} className="text-xs text-gray-700 flex gap-1.5"><span className="text-emerald-500">•</span>{s}</li>
+                              <li key={i} className="text-xs text-gray-700 flex gap-1.5"><span className="text-emerald-500">•</span><span><Highlighted text={s} /></span></li>
                             ))}
                           </ul>
                         )}
@@ -2250,7 +2344,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                         ) : (
                           <ul className="space-y-1">
                             {aiEvalResult.concerns.map((s, i) => (
-                              <li key={i} className="text-xs text-gray-700 flex gap-1.5"><span className="text-amber-500">•</span>{s}</li>
+                              <li key={i} className="text-xs text-gray-700 flex gap-1.5"><span className="text-amber-500">•</span><span><Highlighted text={s} /></span></li>
                             ))}
                           </ul>
                         )}
@@ -2258,6 +2352,30 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                     </Card>
                   </div>
 
+                  {/* 6. 종합 평가 — 위 항목들을 다 본 뒤 마지막 결론(사용자 요청). */}
+                  <Card className="border-blue-200">
+                    <CardHeader className="pb-2 bg-blue-50/60">
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-sm">{t('종합 평가')}</CardTitle>
+                        {aiEvalResult.overall_recommendation && AI_REC_LABELS[aiEvalResult.overall_recommendation] && (
+                          <Badge className={`text-xs font-normal ${AI_REC_LABELS[aiEvalResult.overall_recommendation].color}`}>
+                            {t(AI_REC_LABELS[aiEvalResult.overall_recommendation].label)}
+                          </Badge>
+                        )}
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-2.5 pt-3">
+                      <p className="text-sm text-gray-700 leading-relaxed"><Highlighted text={aiEvalResult.summary} /></p>
+                      {aiEvalResult.recommended_rank && (
+                        <div className="p-2.5 bg-blue-50 rounded-md border border-blue-100">
+                          <p className="text-xs font-medium text-blue-900">{t('추천 직급')}: {aiEvalResult.recommended_rank}</p>
+                          {aiEvalResult.recommended_rank_reason && <p className="text-xs text-blue-700 mt-0.5"><Highlighted text={aiEvalResult.recommended_rank_reason} /></p>}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  {/* 7. 추천 배치 선박 — 종합 판단에 따른 실행 결과이므로 가장 마지막. */}
                   <Card>
                     <CardHeader className="pb-2"><CardTitle className="text-sm">{t('추천 배치 선박')}</CardTitle></CardHeader>
                     <CardContent>
@@ -2276,7 +2394,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                                 </div>
                                 <div className="flex-1">
                                   <div className="text-sm font-medium text-gray-800">{rec.ship_name}</div>
-                                  <div className="text-xs text-gray-500 mt-0.5">{rec.reason}</div>
+                                  <div className="text-xs text-gray-500 mt-0.5"><Highlighted text={rec.reason} /></div>
                                 </div>
                               </div>
                             ))}

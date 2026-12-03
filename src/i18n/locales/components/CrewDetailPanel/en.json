@@ -286,5 +286,19 @@
   "미혼": "Single",
   "기혼": "Married",
   "이혼": "Divorced",
-  "사별": "Widowed"
+  "사별": "Widowed",
+  "신체/건강 조건": "Physical / Health Condition",
+  "건강 리스크": "Health Risk",
+  "나이·체형(BMI)": "Age & Body (BMI)",
+  "흡연·음주": "Smoking & Drinking",
+  "상병(부상/질병) 이력": "Injury/Illness History",
+  "승선경력 평가": "Sea Service Assessment",
+  "고과 기반 평가": "Performance-Based Assessment",
+  "신중 검토 필요": "Needs Caution",
+  "낮음": "Low",
+  "높음": "High",
+  "유효": "Valid",
+  "만료 임박": "Expiring Soon",
+  "만료": "Expired",
+  "확인 필요": "Needs Review"
 }
