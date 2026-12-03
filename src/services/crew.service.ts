@@ -781,6 +781,74 @@ export const crewService = {
   },
 };
 
+// AI 이력서 등록 — 전체 추출(비용이 큼) 전에, 이름/생년월일/여권·선원수첩 번호만으로 이미
+// 등록된 선원인지 저렴하게 먼저 확인한다(사용자 요청 2026-12-03). 여권/선원수첩 번호가 있으면
+// 그 번호로 정확히 일치하는 것을 우선 신뢰하고, 없으면 이름+생년월일이 둘 다 일치하는 경우만
+// 후보로 본다(이름만 같은 경우는 동명이인이 너무 많아 후보에서 뺀다).
+export interface DuplicateCrewCandidate {
+  id: string;
+  name: string;
+  name_english?: string;
+  date_of_birth: string;
+  rank_name?: string;
+  rank_code?: string;
+  availability_status?: string;
+  matched_on: 'passport' | 'seaman_book' | 'name_dob';
+}
+
+export async function findPotentialDuplicateCrew(identity: {
+  name?: string;
+  name_english?: string;
+  date_of_birth?: string;
+  passport_number?: string;
+  seaman_book_number?: string;
+}): Promise<DuplicateCrewCandidate[]> {
+  const name = identity.name?.trim();
+  const nameEnglish = identity.name_english?.trim();
+  const dob = identity.date_of_birth?.trim();
+  const passport = identity.passport_number?.trim();
+  const seamanBook = identity.seaman_book_number?.trim();
+
+  const orFilters: string[] = [];
+  if (passport) orFilters.push(`passport_no.eq.${passport}`);
+  if (seamanBook) orFilters.push(`seaman_book_no.eq.${seamanBook}`);
+  if (dob && name) orFilters.push(`and(date_of_birth.eq.${dob},name.eq.${name})`);
+  if (dob && nameEnglish) orFilters.push(`and(date_of_birth.eq.${dob},name_english.eq.${nameEnglish})`);
+  if (orFilters.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from('crew_members')
+    .select('id, name, name_english, date_of_birth, rank_id, availability_status, passport_no, seaman_book_no')
+    .is('deleted_at', null)
+    .or(orFilters.join(','));
+  if (error) { console.error('Error finding potential duplicate crew:', error); return []; }
+  if (!data || data.length === 0) return [];
+
+  const rankIds = [...new Set(data.map(c => c.rank_id).filter(Boolean))];
+  const { data: ranksData } = rankIds.length > 0
+    ? await supabase.from('ranks').select('id, name, rank_code').in('id', rankIds)
+    : { data: [] as { id: string; name: string; rank_code: string }[] };
+  const rankMap = new Map((ranksData || []).map(r => [r.id, r]));
+
+  return data.map(c => {
+    const rank = c.rank_id ? rankMap.get(c.rank_id) : undefined;
+    const matchedOn: DuplicateCrewCandidate['matched_on'] =
+      passport && c.passport_no === passport ? 'passport' :
+      seamanBook && c.seaman_book_no === seamanBook ? 'seaman_book' :
+      'name_dob';
+    return {
+      id: c.id,
+      name: c.name || '',
+      name_english: c.name_english || undefined,
+      date_of_birth: c.date_of_birth || '',
+      rank_name: rank?.name,
+      rank_code: rank?.rank_code,
+      availability_status: c.availability_status || undefined,
+      matched_on: matchedOn,
+    };
+  });
+}
+
 export const getCrewMembers = crewService.getAllWithDetails;
 export const getCrewMemberById = crewService.getById;
 export const addCrewMember = crewService.create;

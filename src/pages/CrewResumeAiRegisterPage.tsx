@@ -16,6 +16,7 @@ import { getCertificateTypes } from '@/services/certificate-type.service';
 import { getCertificateCategories } from '@/services/certificate-category.service';
 import { getShipTypes } from '@/services/ship-classification.service';
 import { getSignOffReasons } from '@/services/sign-off-reason.service';
+import { findPotentialDuplicateCrew, type DuplicateCrewCandidate } from '@/services/crew.service';
 import type { CertificateType } from '@/types/certificate-type';
 import type { CertificateCategory } from '@/types/certificate-category';
 import type { Rank } from '@/types/models';
@@ -25,7 +26,7 @@ import { saveAiCrewPrefill, notesForCategory, type AiExtractedResumeData, type A
 
 i18n.addResourceBundle('en', 'CrewResumeAiRegisterPage', en, true, true);
 
-type Step = 'upload' | 'review';
+type Step = 'upload' | 'duplicate_check' | 'review';
 
 // 증서 매칭 Select에서 "기존 목록과 매칭하지 않고 새 증서로 유지" 선택지.
 const CUSTOM_CERT = '__custom__';
@@ -96,6 +97,11 @@ export default function CrewResumeAiRegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<AiExtractedResumeData | null>(null);
 
+  // AI 등록 전 중복 선원 사전 확인(사용자 요청 2026-12-03) — 전체 추출(비용 큼) 전에 이름/생년월일/
+  // 여권·선원수첩 번호만으로 가볍게 먼저 확인해, 이미 등록된 선원이면 전체 추출을 건너뛸 기회를 준다.
+  const [checkingDuplicates, setCheckingDuplicates] = useState(false);
+  const [duplicateCandidates, setDuplicateCandidates] = useState<DuplicateCrewCandidate[]>([]);
+
   // 우리 시스템의 증서/직급 카탈로그 — AI 추출 호출 시 같이 넘겨서 매칭을 시도하게 하고,
   // 중간 점검 화면에서 사람이 최종 확인/선택하는 Select의 선택지로도 그대로 쓴다.
   const [certificateTypes, setCertificateTypes] = useState<CertificateType[]>([]);
@@ -147,7 +153,8 @@ export default function CrewResumeAiRegisterPage() {
     setSeaSignOffChoices(result.sea_service_records.map(r => (r.matched_sign_off_reason && signOffReasonNames.has(r.matched_sign_off_reason)) ? r.matched_sign_off_reason : NO_SIGN_OFF_REASON));
   };
 
-  const handleExtract = async () => {
+  // 전체 추출(자격증/승선경력까지 전부) — 비용이 크므로 중복 확인을 거친 뒤에만 호출한다.
+  const runFullExtraction = async () => {
     if (!file) return;
     setExtracting(true);
     setError(null);
@@ -178,6 +185,41 @@ export default function CrewResumeAiRegisterPage() {
     } finally {
       setExtracting(false);
     }
+  };
+
+  // 업로드 화면의 진입점 — 먼저 이름/생년월일/여권·선원수첩 번호만 뽑는 가벼운 호출로 중복
+  // 여부를 확인하고, 중복이 없으면 바로 전체 추출로 이어간다. 중복이 있으면 'duplicate_check'
+  // 화면에서 사람이 "기존 선원 보기" 또는 "그래도 새로 등록 진행"을 선택하게 한다.
+  const handleStartExtract = async () => {
+    if (!file) return;
+    setCheckingDuplicates(true);
+    setError(null);
+    try {
+      const fileBase64 = await fileToBase64(file);
+      const { data: res, error: fnError } = await supabase.functions.invoke('parse-crew-resume', {
+        body: { fileName: file.name, mimeType: file.type, fileBase64, identityOnly: true },
+      });
+      if (fnError) throw fnError;
+      if (res?.error) throw new Error(res.error);
+      const identity = res?.data as { name: string; name_english: string; date_of_birth: string; passport_number: string; seaman_book_number: string };
+      const candidates = await findPotentialDuplicateCrew(identity);
+      if (candidates.length > 0) {
+        setDuplicateCandidates(candidates);
+        setStep('duplicate_check');
+        setCheckingDuplicates(false);
+        return;
+      }
+      setCheckingDuplicates(false);
+      await runFullExtraction();
+    } catch (e) {
+      console.error(e);
+      setError(e instanceof Error ? e.message : String(e));
+      setCheckingDuplicates(false);
+    }
+  };
+
+  const viewExistingCrew = (crewId: string) => {
+    openNewTab(`/crew/${crewId}`, t('선원 상세'), true);
   };
 
   const allCertsResolved = certChoices.length > 0 && certChoices.every(c => c !== '');
@@ -276,7 +318,7 @@ export default function CrewResumeAiRegisterPage() {
                 accept=".pdf,.xlsx,.xls"
                 className="hidden"
                 onChange={e => { setFile(e.target.files?.[0] || null); setError(null); }}
-                disabled={extracting}
+                disabled={extracting || checkingDuplicates}
               />
             </label>
 
@@ -288,9 +330,47 @@ export default function CrewResumeAiRegisterPage() {
             )}
 
             <div className="flex justify-end">
-              <Button onClick={handleExtract} disabled={!file || extracting} className="gap-2">
+              <Button onClick={handleStartExtract} disabled={!file || extracting || checkingDuplicates} className="gap-2">
+                {(extracting || checkingDuplicates) ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                {checkingDuplicates ? t('중복 선원 확인 중...') : extracting ? t('추출 중... (1~2분 정도 걸릴 수 있습니다)') : t('AI로 추출 시작')}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {step === 'duplicate_check' && (
+        <Card className="border-amber-300">
+          <CardHeader className="bg-amber-50/60">
+            <CardTitle className="text-base flex items-center gap-2 text-amber-700">
+              <AlertTriangle className="w-5 h-5" />{t('이미 등록된 선원일 수 있습니다')}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 pt-4">
+            <p className="text-sm text-gray-600">
+              {t('이력서의 이름/생년월일/여권·선원수첩 번호가 아래 등록된 선원과 일치합니다. 전체 분석을 다시 실행하기 전에 확인해주세요(중복 분석은 비용이 발생합니다).')}
+            </p>
+            <div className="space-y-2">
+              {duplicateCandidates.map(c => (
+                <div key={c.id} className="flex items-center justify-between gap-3 p-3 rounded-md border bg-white">
+                  <div className="text-sm">
+                    <div className="font-medium text-gray-900">{c.name}{c.name_english ? ` (${c.name_english})` : ''}</div>
+                    <div className="text-xs text-gray-500 mt-0.5">
+                      {c.date_of_birth && `${t('생년월일')}: ${c.date_of_birth}`}
+                      {c.rank_code && ` · ${c.rank_code}${c.rank_name ? `(${c.rank_name})` : ''}`}
+                      {' · '}
+                      {t(c.matched_on === 'passport' ? '여권번호 일치' : c.matched_on === 'seaman_book' ? '선원수첩번호 일치' : '이름+생년월일 일치')}
+                    </div>
+                  </div>
+                  <Button variant="outline" size="sm" className="shrink-0" onClick={() => viewExistingCrew(c.id)}>{t('기존 선원 보기')}</Button>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => { setStep('upload'); setData(null); setFile(null); setDuplicateCandidates([]); }}>{t('취소')}</Button>
+              <Button onClick={runFullExtraction} disabled={extracting} className="gap-2">
                 {extracting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                {extracting ? t('추출 중... (1~2분 정도 걸릴 수 있습니다)') : t('AI로 추출 시작')}
+                {extracting ? t('추출 중... (1~2분 정도 걸릴 수 있습니다)') : t('그래도 새로 등록 진행')}
               </Button>
             </div>
           </CardContent>

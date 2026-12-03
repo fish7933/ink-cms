@@ -2,6 +2,11 @@
 // 국적/여권·선원수첩/신체정보/자격증 목록/승선 경력을 구조화된 JSON으로 뽑아낸다.
 // 1단계: 추출만(DB에 아무것도 쓰지 않음) — 클라이언트가 결과를 검토용으로만 쓴다.
 // Claude API 키를 브라우저에 두면 그대로 노출되므로, 반드시 이 서버(Edge Function)에서만 호출한다.
+//
+// identityOnly=true(요청 본문)면 이름/생년월일/여권·선원수첩 번호만 뽑는 훨씬 가벼운 스키마로
+// 호출한다 — 전체 추출(자격증/승선경력까지 전부)은 비용이 크므로, 클라이언트가 먼저 이 가벼운
+// 호출로 "이미 등록된 선원인지"를 저렴하게 확인한 뒤에만 전체 추출을 이어서 호출한다
+// (사용자 요청 2026-12-03, 중복 AI 호출 비용 방지).
 import Anthropic from 'npm:@anthropic-ai/sdk@0.75.0';
 import { z } from 'npm:zod@4';
 import { zodOutputFormat } from 'npm:@anthropic-ai/sdk@0.75.0/helpers/zod';
@@ -101,6 +106,15 @@ const ExtractedResumeSchema = z.object({
   })),
 });
 
+// 중복 선원 사전 확인용 — 전체 추출보다 훨씬 가벼운 스키마(신원 식별 정보만).
+const IdentityOnlySchema = z.object({
+  name: z.string(),
+  name_english: z.string(),
+  date_of_birth: z.string().describe('YYYY-MM-DD, 모르면 빈 문자열'),
+  passport_number: z.string(),
+  seaman_book_number: z.string(),
+});
+
 // 엑셀은 Claude에 직접 문서로 못 넘기므로, 모든 시트를 텍스트(탭 구분)로 변환한다.
 function excelToText(bytes: Uint8Array): string {
   const workbook = XLSX.read(bytes, { type: 'array' });
@@ -178,10 +192,10 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS });
 
   try {
-    const { fileName, mimeType, fileBase64, certificateCatalog, rankCatalog, shipTypeCatalog, signOffReasonCatalog } = await req.json() as {
+    const { fileName, mimeType, fileBase64, certificateCatalog, rankCatalog, shipTypeCatalog, signOffReasonCatalog, identityOnly } = await req.json() as {
       fileName?: string; mimeType?: string; fileBase64?: string;
       certificateCatalog?: string[]; rankCatalog?: { code: string; name: string }[];
-      shipTypeCatalog?: string[]; signOffReasonCatalog?: string[];
+      shipTypeCatalog?: string[]; signOffReasonCatalog?: string[]; identityOnly?: boolean;
     };
     if (!fileBase64 || !mimeType) {
       return new Response(JSON.stringify({ error: 'fileBase64, mimeType가 필요합니다' }), { status: 400, headers: CORS_HEADERS });
@@ -194,12 +208,14 @@ Deno.serve(async req => {
     // 이력서에 붙어 있는 증명사진을 찾아 선원 등록 화면의 "사진 업로드"가 이미 된 상태로
     // 만들어준다(Claude 호출과 무관하게 바로 할 수 있는 작업이라 먼저 처리).
     let extractedPhoto: { base64: string; mime: string } | null = null;
-    if (isExcel) {
-      const img = extractLargestImageFromXlsx(fileBytes);
-      if (img) extractedPhoto = { base64: toBase64(img.data), mime: img.mime };
-    } else if (isPdf) {
-      const jpeg = extractLargestJpegFromPdf(fileBytes);
-      if (jpeg) extractedPhoto = { base64: toBase64(jpeg), mime: 'image/jpeg' };
+    if (!identityOnly) {
+      if (isExcel) {
+        const img = extractLargestImageFromXlsx(fileBytes);
+        if (img) extractedPhoto = { base64: toBase64(img.data), mime: img.mime };
+      } else if (isPdf) {
+        const jpeg = extractLargestJpegFromPdf(fileBytes);
+        if (jpeg) extractedPhoto = { base64: toBase64(jpeg), mime: 'image/jpeg' };
+      }
     }
 
     const catalogInstruction = [
@@ -238,14 +254,21 @@ Deno.serve(async req => {
         : '',
     ].filter(Boolean).join('\n\n');
 
-    const instruction = [
-      '아래는 선원(해기사/부원) 이력서입니다. 양식은 회사마다 다를 수 있습니다.',
-      '이름, 생년월일, 국적, 여권/선원수첩 번호·만료일, 신체정보(신장/체중/혈액형), 연락처,',
-      '비상연락처, 자격증(증서) 목록, 승선 경력(선박명/직급/승선일/하선일/선주사/선박관리사/매닝사/하선사유) 을 최대한 정확히 뽑아주세요.',
-      '이력서에 없는 항목은 추측하지 말고, 문자열 필드는 빈 문자열("")로, 숫자 필드는 0으로 두세요.',
-      '날짜는 가능하면 YYYY-MM-DD로 변환하세요.',
-      catalogInstruction,
-    ].filter(Boolean).join(' ');
+    const instruction = identityOnly
+      ? [
+          '아래는 선원(해기사/부원) 이력서입니다. 양식은 회사마다 다를 수 있습니다.',
+          '이 선원이 이미 등록되어 있는지 확인하는 용도이므로, 이름(원문/영문), 생년월일, 여권번호,',
+          '선원수첩번호만 최대한 정확히 뽑아주세요. 다른 정보(자격증/승선경력 등)는 필요 없습니다.',
+          '이력서에 없는 항목은 추측하지 말고 빈 문자열("")로 두세요. 날짜는 가능하면 YYYY-MM-DD로 변환하세요.',
+        ].join(' ')
+      : [
+          '아래는 선원(해기사/부원) 이력서입니다. 양식은 회사마다 다를 수 있습니다.',
+          '이름, 생년월일, 국적, 여권/선원수첩 번호·만료일, 신체정보(신장/체중/혈액형), 연락처,',
+          '비상연락처, 자격증(증서) 목록, 승선 경력(선박명/직급/승선일/하선일/선주사/선박관리사/매닝사/하선사유) 을 최대한 정확히 뽑아주세요.',
+          '이력서에 없는 항목은 추측하지 말고, 문자열 필드는 빈 문자열("")로, 숫자 필드는 0으로 두세요.',
+          '날짜는 가능하면 YYYY-MM-DD로 변환하세요.',
+          catalogInstruction,
+        ].filter(Boolean).join(' ');
 
     const content: Anthropic.MessageParam['content'] = isPdf
       ? [
@@ -278,11 +301,12 @@ Deno.serve(async req => {
 
         (async () => {
           try {
+            const schema = identityOnly ? IdentityOnlySchema : ExtractedResumeSchema;
             const stream = client.messages.stream({
               model: 'claude-opus-5-5',
-              max_tokens: 16000,
+              max_tokens: identityOnly ? 1024 : 16000,
               messages: [{ role: 'user', content }],
-              output_config: { format: zodOutputFormat(ExtractedResumeSchema) },
+              output_config: { format: zodOutputFormat(schema) },
             });
             for await (const _event of stream) {
               // 이벤트 자체는 쓰지 않음 — 업스트림에서도 활동이 있을 때마다 커넥션이 살아있게 함.
@@ -296,7 +320,7 @@ Deno.serve(async req => {
             }
 
             try {
-              const parsed = ExtractedResumeSchema.parse(JSON.parse(textBlock.text));
+              const parsed = schema.parse(JSON.parse(textBlock.text));
               controller.enqueue(encoder.encode(JSON.stringify({
                 data: parsed,
                 photo_base64: extractedPhoto?.base64,
