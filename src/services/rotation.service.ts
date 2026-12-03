@@ -46,6 +46,7 @@ export interface DraftRotationPlanSummary {
 
 interface DraftConflictRow {
   assignmentId: string;
+  planId: string;
   onCrewId: string | null;
   offCrewId: string | null;
   matchedOn: boolean;
@@ -295,6 +296,7 @@ export const rotationService = {
       } else {
         draftConflictRows.push({
           assignmentId: row.id,
+          planId: row.rotation_plan_id,
           onCrewId: row.on_crew_id,
           offCrewId: row.off_crew_id,
           matchedOn, matchedOff,
@@ -314,9 +316,12 @@ export const rotationService = {
   /**
    * checkCrewConflicts()가 찾아둔 draft 충돌 배정에서 해당 선원 슬롯을 비운다(양쪽 다 비면 행 자체 삭제).
    * 새 계획 저장이 성공한 뒤에만 호출 — 실패 시 다른 draft 계획을 건드리지 않기 위해서다.
+   * 선원을 빼간 뒤 그 draft 계획에 승/하선자가 단 한 명도 남지 않으면, 그 계획 자체도 자동으로
+   * 삭제(soft-delete)한다 — 빈 임시저장 계획이 목록에 그대로 남아있을 이유가 없다(사용자 요청
+   * 2026-12-03).
    */
-  async applyDraftSteal(draftConflictRows: DraftConflictRow[]): Promise<CrewMoveNotice[]> {
-    if (draftConflictRows.length === 0) return [];
+  async applyDraftSteal(draftConflictRows: DraftConflictRow[], deletedBy: string | null): Promise<{ moved: CrewMoveNotice[]; deletedEmptyPlans: string[] }> {
+    if (draftConflictRows.length === 0) return { moved: [], deletedEmptyPlans: [] };
 
     const movedCrewIds = [...new Set(draftConflictRows.flatMap(r => [
       r.matchedOn ? r.onCrewId : null,
@@ -341,13 +346,30 @@ export const rotationService = {
         await supabase.from('crew_rotation_assignments').update(updates).eq('id', row.assignmentId);
       }
     }
-    return moved;
+
+    // 빼간 뒤 승/하선자가 아예 없게 된 draft 계획을 찾아 자동 삭제한다. draftConflictRows는
+    // checkCrewConflicts()에서 status === 'draft'인 계획만 담기므로, 여기서 삭제되는 계획은
+    // 항상 임시저장 상태임이 보장된다(결재중/승인된 계획은 절대 자동 삭제되지 않음).
+    const affectedPlans = new Map(draftConflictRows.map(r => [r.planId, r.planName]));
+    const deletedEmptyPlans: string[] = [];
+    for (const [planId, planName] of affectedPlans) {
+      const { count } = await supabase
+        .from('crew_rotation_assignments')
+        .select('id', { count: 'exact', head: true })
+        .eq('rotation_plan_id', planId);
+      if (count === 0) {
+        await supabase.from('crew_rotation_plans').update({ deleted_by: deletedBy, deleted_at: new Date().toISOString() }).eq('id', planId);
+        deletedEmptyPlans.push(planName);
+      }
+    }
+
+    return { moved, deletedEmptyPlans };
   },
 
   /**
    * Create a new rotation plan
    */
-  async createRotationPlan(formData: RotationPlanFormData): Promise<{ plan: CrewRotationPlan; moved: CrewMoveNotice[] } | null> {
+  async createRotationPlan(formData: RotationPlanFormData): Promise<{ plan: CrewRotationPlan; moved: CrewMoveNotice[]; deletedEmptyPlans: string[] } | null> {
     const currentUser = await getCurrentUser();
     if (!currentUser) {
       console.error('No current user');
@@ -438,9 +460,9 @@ export const rotationService = {
     }
 
     // 계획 저장이 성공했으니 draft 충돌이 있던 선원은 그 이전 draft 계획에서 뺀다
-    const moved = await this.applyDraftSteal(draftConflictRows);
+    const { moved, deletedEmptyPlans } = await this.applyDraftSteal(draftConflictRows, currentUser.id);
 
-    return { plan, moved };
+    return { plan, moved, deletedEmptyPlans };
   },
 
   /**
@@ -448,7 +470,8 @@ export const rotationService = {
    * 교대 계획 작성 화면에서 다시 열어 배정 인원/일정을 바꿀 수 있어야 한다.
    * 기존 배정을 모두 지우고 새로 넣는 방식이라, draft가 아닌 계획에는 사용할 수 없다.
    */
-  async updateRotationPlanWithAssignments(planId: string, formData: RotationPlanFormData): Promise<{ plan: CrewRotationPlan; moved: CrewMoveNotice[] } | null> {
+  async updateRotationPlanWithAssignments(planId: string, formData: RotationPlanFormData): Promise<{ plan: CrewRotationPlan; moved: CrewMoveNotice[]; deletedEmptyPlans: string[] } | null> {
+    const currentUser = await getCurrentUser();
     const { data: existingPlan, error: existingError } = await supabase
       .from('crew_rotation_plans')
       .select('id, status')
@@ -526,9 +549,9 @@ export const rotationService = {
     }
 
     // 계획 저장이 성공했으니 draft 충돌이 있던 선원은 그 이전 draft 계획에서 뺀다
-    const moved = await this.applyDraftSteal(draftConflictRows);
+    const { moved, deletedEmptyPlans } = await this.applyDraftSteal(draftConflictRows, currentUser?.id || null);
 
-    return { plan, moved };
+    return { plan, moved, deletedEmptyPlans };
   },
 
   /**

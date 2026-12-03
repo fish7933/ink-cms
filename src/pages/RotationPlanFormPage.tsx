@@ -798,13 +798,21 @@ export default function RotationPlanFormPage() {
 
       if (!result) throw new Error(t('저장에 실패했습니다'));
       window.dispatchEvent(new CustomEvent('rotation-plan-data-changed'));
-      const { moved } = result;
+      const { moved, deletedEmptyPlans } = result;
+      const descriptionParts: string[] = [];
       if (moved.length > 0) {
         const summary = moved.map(m => `${m.crewName}(${m.fromPlanName})`).join(', ');
-        toast({ title: isEditMode ? t('수정 완료') : t('작성 완료'), description: t('{{summary}} — 이전 임시저장 계획에서 제외되고 이 계획에 포함되었습니다.', { summary }) });
-      } else {
-        toast({ title: isEditMode ? t('수정 완료') : t('작성 완료'), description: t('결재 상신은 교대계획 목록에서 진행하세요') });
+        descriptionParts.push(t('{{summary}} — 이전 임시저장 계획에서 제외되고 이 계획에 포함되었습니다.', { summary }));
       }
+      // 선원을 빼간 뒤 승/하선자가 아예 없게 된 임시저장 계획은 서버에서 자동으로 삭제된다 —
+      // 그 사실을 여기서 같이 알려준다(사용자 요청 2026-12-03).
+      if (deletedEmptyPlans.length > 0) {
+        descriptionParts.push(t('배정 인원이 모두 빠진 임시저장 계획 "{{names}}"은 자동으로 삭제되었습니다.', { names: deletedEmptyPlans.join(', ') }));
+      }
+      toast({
+        title: isEditMode ? t('수정 완료') : t('작성 완료'),
+        description: descriptionParts.length > 0 ? descriptionParts.join(' ') : t('결재 상신은 교대계획 목록에서 진행하세요'),
+      });
       // 작성/수정 완료 후에는 항상 선원 교대 발령 목록으로 이동(이미 열려 있으면 그 탭을
       // 최신 데이터로 새로고침해 활성화)한 뒤, 현재 폼 탭은 닫는다.
       openTab('/crew-rotation', t('선원 교대 발령'));

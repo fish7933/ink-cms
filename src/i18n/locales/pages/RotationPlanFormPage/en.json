@@ -108,5 +108,6 @@
   "임시저장 계획 \"{{planName}}\"에도 포함됨 — 저장 시 제외됩니다": "Also included in draft plan \"{{planName}}\" — will be removed upon saving",
   "선원이 이 교대 계획에 추가되었습니다": "Crew added to this rotation plan",
   "하단에 새 배정 행이 추가되었습니다 — 날짜·직급을 확인 후 저장하세요.": "A new assignment row was added below — check the dates and rank before saving.",
-  "교대계획 작성": "Create Rotation Plan"
+  "교대계획 작성": "Create Rotation Plan",
+  "배정 인원이 모두 빠진 임시저장 계획 \"{{names}}\"은 자동으로 삭제되었습니다.": "Draft plan \"{{names}}\" had no remaining crew and was automatically deleted."
 }
