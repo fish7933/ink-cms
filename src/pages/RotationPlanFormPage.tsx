@@ -272,6 +272,16 @@ export default function RotationPlanFormPage() {
     // signOffReasons는 이 함수 실행 시점엔 아직 반영 전이라 방금 받아온 reasons를 직접 쓴다).
     const defaultReasonId = reasons.find(r => r.name === '계약만료')?.id || '';
 
+    // 이미 승선 중(onboard)인 선원은 BOARDING_CANDIDATE_STATUSES에 없으므로 승선 후보 선택
+    // 다이얼로그에서는 원래 걸러지는데, URL 쿼리 파라미터로 바로 들어오는 승선 후보(선원
+    // 리스트의 "승선" 액션, AI 추천 배치 선박의 "교대 계획 작성" 버튼 등)는 그 필터를 거치지
+    // 않아 같은 검증이 필요하다(사용자 피드백 2026-12-03 — "승선 중인 선원이 승선계획에
+    // 포함되면 안 되는 기본적인 문제").
+    const isBoardingEligible = (crewId: string): boolean => {
+      const c = allCrew.find(cc => cc.id === crewId);
+      return !!c && BOARDING_CANDIDATE_STATUSES.includes(getCrewStatus(c));
+    };
+
     // 임시저장(draft) 계획을 다시 열어 수정하는 경우 — 저장된 배정 내용을 그대로 불러와 채운다.
     if (editPlanId) {
       const existing = await rotationService.getRotationPlanById(editPlanId);
@@ -333,7 +343,13 @@ export default function RotationPlanFormPage() {
       // (사용자 요청 2026-12-03).
       const existingOnIds = new Set(existing.assignments.map(a => a.on_crew_id).filter(Boolean));
       const existingOffIds = new Set(existing.assignments.map(a => a.off_crew_id).filter(Boolean));
-      const newBoarding = preBoarding.filter(cid => !existingOnIds.has(cid));
+      const skippedOnboardNames: string[] = [];
+      const newBoarding = preBoarding.filter(cid => {
+        if (existingOnIds.has(cid)) return false;
+        if (isBoardingEligible(cid)) return true;
+        skippedOnboardNames.push(allCrew.find(c => c.id === cid)?.name || cid);
+        return false;
+      });
       const newDisembark = preDisembark.filter(cid => !existingOffIds.has(cid));
       const ownerObjForMerge = ownersData.find(o => o.id === existing.owner_id);
       const mergedRows: AssignmentRow[] = [];
@@ -353,6 +369,9 @@ export default function RotationPlanFormPage() {
       setRows(allLoadedRows.length > 0 ? allLoadedRows : [makeRow()]);
       if (mergedRows.length > 0) {
         toast({ title: t('선원이 이 교대 계획에 추가되었습니다'), description: t('하단에 새 배정 행이 추가되었습니다 — 날짜·직급을 확인 후 저장하세요.') });
+      }
+      if (skippedOnboardNames.length > 0) {
+        toast({ title: t('승선 중인 선원은 제외되었습니다'), description: t('{{names}} — 이미 승선 중이라 바로 승선 계획에 포함할 수 없습니다. 하선 후 다시 시도해주세요.', { names: skippedOnboardNames.join(', ') }), variant: 'destructive' });
       }
 
       const boardingForAllowance = existing.assignments
@@ -377,11 +396,20 @@ export default function RotationPlanFormPage() {
       return;
     }
 
-    // 행 초기화 (직급/등급 포함)
-    const maxPre = Math.max(preBoarding.length, preDisembark.length);
+    // 행 초기화 (직급/등급 포함) — 이미 승선 중인 선원은 승선 후보에서 제외(위 isBoardingEligible 참고).
+    const skippedOnboardNames: string[] = [];
+    const eligibleBoarding = preBoarding.filter(cid => {
+      if (isBoardingEligible(cid)) return true;
+      skippedOnboardNames.push(allCrew.find(c => c.id === cid)?.name || cid);
+      return false;
+    });
+    if (skippedOnboardNames.length > 0) {
+      toast({ title: t('승선 중인 선원은 제외되었습니다'), description: t('{{names}} — 이미 승선 중이라 바로 승선 계획에 포함할 수 없습니다. 하선 후 다시 시도해주세요.', { names: skippedOnboardNames.join(', ') }), variant: 'destructive' });
+    }
+    const maxPre = Math.max(eligibleBoarding.length, preDisembark.length);
     const initRows: AssignmentRow[] = [];
     for (let i = 0; i < Math.max(maxPre, 1); i++) {
-      const bId = preBoarding[i] || null;
+      const bId = eligibleBoarding[i] || null;
       const dId = preDisembark[i] || null;
       initRows.push(makeRow({
         boardingCrewId: bId,

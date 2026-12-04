@@ -12,6 +12,9 @@
 // - 자격증은 그리드로 보여주기 위해 문단이 아니라 항목별 배열(certificate_items)로 받는다.
 // - 화면 언어(한/영 토글)에 맞춰 AI가 생성하는 문장 자체도 그 언어로 작성되게 한다
 //   (라벨만 번역되고 AI 코멘트는 항상 한국어로 나오면 외국인 사용자가 못 알아보므로).
+// - 이미 승선 중인 선원을 다른 선박에 즉시 배치하도록 추천하면 안 되므로(사용자 피드백
+//   2026-12-03), crewInfo.current_status/current_ship_name을 받아 availability_status/
+//   availability_note로 명시적으로 판단하게 한다.
 import Anthropic from 'npm:@anthropic-ai/sdk@0.75.0';
 import { z } from 'npm:zod@4';
 import { zodOutputFormat } from 'npm:@anthropic-ai/sdk@0.75.0/helpers/zod';
@@ -46,6 +49,10 @@ const CrewFitEvaluationSchema = z.object({
   // --- 강점/우려 ---
   strengths: z.array(z.string()).describe('위 모든 항목(신체조건/건강/자격증/경력/고과)을 통틀어 구체적인 강점. 근거가 없으면 빈 배열.'),
   concerns: z.array(z.string()).describe('위 모든 항목을 통틀어 우려 사항(신체조건·건강 이슈를 특히 비중 있게 — 흡연/음주, 상병 이력, BMI 이상 등은 누락하지 말 것). 없으면 빈 배열.'),
+  // --- 배치 가능 여부(사용자 피드백 2026-12-03) — 이미 승선 중인 선원을 다른 선박에 즉시
+  // 배치하도록 추천하면 안 되므로, 이를 명시적인 구조화 필드로 먼저 판단하게 한다. ---
+  availability_status: z.string().describe('입력된 기본 정보의 current_status가 "onboard"이면 "onboard", 그 외에는 "available". 정확히 하나만.'),
+  availability_note: z.string().describe('availability_status가 "onboard"면 current_ship_name(현재 승선 선박명)을 반드시 언급하며 "현재 {선박명}에 승선 중이라 즉시 다른 선박으로 배치할 수 없으며, 아래 선박 추천은 하선 후 다음 배치를 검토하기 위한 참고용"이라는 취지로 명확히 작성. availability_status가 "available"이면 "현재 승선 중이 아니므로 즉시 배치가 가능합니다"라고 작성.'),
   // --- 종합판단(반드시 위 항목들을 다 작성한 뒤, 그 내용을 반영해서 마지막에 작성) ---
   recommended_rank: z.string().describe('이 선원에게 적합한 직급(현재 직급 유지 포함 가능). 판단하기 어려우면 빈 문자열.'),
   recommended_rank_reason: z.string().describe('recommended_rank 판단 근거 한 줄. recommended_rank가 빈 문자열이면 같이 빈 문자열.'),
@@ -54,7 +61,7 @@ const CrewFitEvaluationSchema = z.object({
     ship_name: z.string().describe('요청에 포함된 등록 선박 목록의 이름과 정확히 일치해야 함(새로 지어내지 말 것).'),
     fit_score: z.number().describe('0~100 사이의 적합도 점수(높을수록 적합).'),
     reason: z.string().describe('이 선박을 추천하는 구체적인 이유 — 선종/크기/선주사/직급 매칭, 과거 유사 선박 경력 등을 근거로.'),
-  })).describe('제공된 등록 선박 목록 중 적합도가 높은 순으로 최대 5척. 적합한 선박이 전혀 없거나 신체/건강 사유로 승선 자체가 부적절하면 빈 배열(지어내지 말 것).'),
+  })).describe('제공된 등록 선박 목록 중 적합도가 높은 순으로 최대 5척. 이 선원이 현재 승선 중(availability_status="onboard")이어도 다음 배치 검토용으로 추천을 작성할 수 있으나(배치 자체는 availability_note에서 이미 즉시 불가능하다고 명시했으므로), 적합한 선박이 전혀 없거나 신체/건강 사유로 승선 자체가 부적절하면 빈 배열(지어내지 말 것).'),
   // 스키마의 맨 마지막 필드 — 반드시 이 필드를 채우고 응답을 끝낼 것(빈 문자열 금지).
   summary: z.string().describe('절대로 빈 문자열로 두지 말 것. 위에서 작성한 신체조건·건강이력·자격증·경력·고과·선박추천을 전부 반영한 최종 종합 결론을 3~5개의 완전한 문장으로 작성하세요.'),
 });
@@ -94,6 +101,13 @@ Deno.serve(async req => {
       '있다면 strengths/concerns와 overall_recommendation, summary에 반드시 반영하세요(좋게만 포장하지',
       '말 것). 반대로 특이사항이 없다면 그 사실 자체를(상병 이력 없음 등) 긍정적 근거로 명시하세요.',
       '',
+      '중요: 기본 정보의 current_status가 "onboard"이면 이 선원은 지금 current_ship_name 선박에',
+      '승선하여 근무 중입니다 — 다른 선박으로 즉시 재배치할 수 있는 상태가 아닙니다. 이 경우',
+      'availability_status를 "onboard"로, availability_note에는 현재 승선 중인 선박명과 함께',
+      '즉시 배치가 불가능하다는 점, 그리고 ship_recommendations는 "하선 후 다음 배치를 위한',
+      '참고용"임을 명확히 밝히세요. current_status가 그 외의 값이면 availability_status는',
+      '"available"로 두세요.',
+      '',
       section('기본 정보 (나이/BMI는 이미 계산된 값)', [body.crewInfo], '정보 없음'),
       section('자격증/증서', body.certificates, '등록된 증서 없음'),
       section('승선 경력', body.seaServiceRecords, '등록된 승선 경력 없음'),
@@ -116,7 +130,7 @@ Deno.serve(async req => {
       '굵게 하지 말고 꼭 필요한 핵심 단어·구절만 선택적으로 강조할 것.',
       '',
       lang === 'en'
-        ? 'IMPORTANT: Write every free-text field (assessments, summary, strengths, concerns, reasons, certificate notes) in English, so a non-Korean reader can understand it. Keep proper nouns (ship names, certificate names, person/company names) as given. Only overall_recommendation, health_risk_level, and certificate status values stay as the exact English tokens specified in the schema.'
+        ? 'IMPORTANT: Write every free-text field (assessments, summary, strengths, concerns, reasons, certificate notes, availability_note) in English, so a non-Korean reader can understand it. Keep proper nouns (ship names, certificate names, person/company names) as given. Only overall_recommendation, health_risk_level, availability_status, and certificate status values stay as the exact English tokens specified in the schema.'
         : '모든 자유서술 필드(평가 문구, 종합평가, 강점, 우려사항, 추천 이유, 증서 비고 등)는 반드시 한국어로 작성하세요.',
     ].join('\n');
 

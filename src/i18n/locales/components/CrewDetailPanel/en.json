@@ -314,5 +314,7 @@
   "선박을 자동으로 찾지 못했습니다": "Could not auto-match the ship",
   "교대 계획 작성 화면에서 선박을 직접 선택하세요.": "Please select the ship manually on the rotation plan screen.",
   "교대 계획 작성": "Create Rotation Plan",
-  "교대계획 작성": "Create Rotation Plan"
+  "교대계획 작성": "Create Rotation Plan",
+  "현재 승선 중 — 즉시 배치 불가": "Currently Onboard — Not Immediately Available",
+  "현재 승선 중 — 하선 후 배치 가능": "Onboard — available after disembarking"
 }

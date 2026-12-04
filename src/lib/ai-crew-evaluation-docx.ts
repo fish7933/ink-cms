@@ -114,6 +114,16 @@ export async function generateAiCrewEvaluationDocx(payload: AiCrewEvaluationDocx
           })],
         }),
 
+        // 이미 승선 중인 선원을 다른 선박에 즉시 배치 가능한 것처럼 보이면 안 되므로(사용자
+        // 피드백 2026-12-03), 눈에 띄게 맨 위에 둔다.
+        ...(result.availability_status === 'onboard' ? [
+          new Paragraph({
+            spacing: { after: 200 },
+            children: [new TextRun({ text: t('현재 승선 중 — 즉시 배치 불가', 'Currently Onboard — Not Immediately Available'), bold: true, color: '92400E' })],
+          }),
+          new Paragraph({ spacing: { after: 200 }, children: highlightedRuns(result.availability_note) }),
+        ] : []),
+
         sectionHeading(t('신체/건강 조건', 'Physical / Health Condition')),
         new Paragraph({
           spacing: { after: 160 },

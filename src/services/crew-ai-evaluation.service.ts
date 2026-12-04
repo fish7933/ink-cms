@@ -29,6 +29,8 @@ export interface CrewFitEvaluation {
   performance_assessment: string;
   strengths: string[];
   concerns: string[];
+  availability_status: string;
+  availability_note: string;
   recommended_rank: string;
   recommended_rank_reason: string;
   overall_recommendation: string;

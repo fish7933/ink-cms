@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import en from '@/i18n/locales/components/CrewDetailPanel/en.json';
-import { Save, Upload, User, X, Plus, Trash2, FileText, FileSpreadsheet, Edit2, Star, Stethoscope, Sparkles, Loader2, Printer, FileDown } from 'lucide-react';
+import { Save, Upload, User, X, Plus, Trash2, FileText, FileSpreadsheet, Edit2, Star, Stethoscope, Sparkles, Loader2, Printer, FileDown, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -317,6 +317,10 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
   // 선주>플릿>선박 — 채용추천/대기/승선/하선 등 상태와 무관하게 이 선원이 현재 물고 있는 배
   // (crew.service.ts의 getCrewShipContext 참고). 선원을 선박 지정 없이 직접 등록한 경우만 null.
   const [shipContext, setShipContext] = useState<{ ownerName?: string; fleetName?: string; shipName?: string } | null>(null);
+  // 현재 상태(registered/standby/onboard 등) — AI 선원 평가에서 "이미 승선 중인 선원을 다른
+  // 선박에 즉시 배치하도록 추천"하는 문제를 막기 위해 AI에게 같이 넘긴다(사용자 피드백
+  // 2026-12-03). RotationPlanFormPage의 getCrewStatus와 같은 fallback 순서(current_status || status).
+  const [crewStatus, setCrewStatus] = useState('');
   // 대기/승선/하선 단계로 넘어간 선원은 이름/직급/국적/생년월일이 이미 승선경력·증서·계약 등에
   // 물려 쓰이고 있어 자유롭게 고치면 안 되므로 잠근다. 등록됨 계열(등록/검토중/선주송부/승인/거절)
   // 상태일 때만 계속 수정 가능.
@@ -539,6 +543,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
       if (!data) { toast({ title: t('선원을 찾을 수 없습니다.'), variant: 'destructive' }); onBack(); return; }
 
       setIdentityFieldsLocked(!REGISTERED_STATUSES.has(data.current_status || data.status || 'registered'));
+      setCrewStatus(data.current_status || data.status || '');
       setRegistrationSource(data.registration_source || null);
       rotationService.getCrewReservationsByIds([crewId]).then(map => setCrewReservations(map.get(crewId) || []));
       supabase.from('crew_embarkation_records').select('rank_grade').eq('crew_member_id', crewId).eq('status', 'active').maybeSingle()
@@ -740,6 +745,10 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
             english_read_write: formData.english_read_write, english_speak_listen: formData.english_speak_listen,
             job_ability: formData.job_ability, motivation: formData.motivation,
             previous_illness: formData.previous_illness, smoking: formData.smoking, drinking: formData.drinking,
+            // 이미 승선 중인 선원을 다른 선박에 즉시 배치하도록 추천하면 안 되므로(사용자 피드백
+            // 2026-12-03), 현재 상태와(승선 중이면) 현재 선박명을 같이 넘긴다.
+            current_status: crewStatus,
+            current_ship_name: crewStatus === 'onboard' ? (shipContext?.shipName || '') : '',
           },
           certificates: certificates.map(c => ({
             name: c.name, number: c.number || '', issued_date: c.issued_date || '', expiry_date: c.expiry_date || '', no_expiry: !!c.no_expiry,
@@ -2358,6 +2367,17 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                       {t('Word로 다운로드')}
                     </Button>
                   </div>
+                  {/* 배치 가능 여부(사용자 피드백 2026-12-03) — 이미 승선 중인 선원을 다른 선박에
+                      즉시 배치 가능한 것처럼 보이면 안 되므로, 종합평가보다도 눈에 잘 띄게 맨 위에 둔다. */}
+                  {aiEvalResult.availability_status === 'onboard' && (
+                    <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-3">
+                      <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-amber-600" />
+                      <div>
+                        <div className="font-semibold">{t('현재 승선 중 — 즉시 배치 불가')}</div>
+                        <div className="text-amber-700 mt-0.5"><Highlighted text={aiEvalResult.availability_note} /></div>
+                      </div>
+                    </div>
+                  )}
                   {/* 1. 신체/건강 조건 — 사용자가 가장 중요하다고 명시한 항목을 맨 먼저 보여준다. */}
                   <Card>
                     <CardHeader className="pb-2">
@@ -2515,9 +2535,13 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                                   <div className="text-sm font-medium text-gray-800">{rec.ship_name}</div>
                                   <div className="text-xs text-gray-500 mt-0.5"><Highlighted text={rec.reason} /></div>
                                 </div>
-                                <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1.5 shrink-0" onClick={() => handleCreateRotationPlanForShip(rec.ship_name)}>
-                                  {t('교대 계획 작성')}
-                                </Button>
+                                {crewStatus === 'onboard' ? (
+                                  <span className="text-[11px] text-amber-600 shrink-0 w-28 text-right leading-tight">{t('현재 승선 중 — 하선 후 배치 가능')}</span>
+                                ) : (
+                                  <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1.5 shrink-0" onClick={() => handleCreateRotationPlanForShip(rec.ship_name)}>
+                                    {t('교대 계획 작성')}
+                                  </Button>
+                                )}
                               </div>
                             ))}
                         </div>

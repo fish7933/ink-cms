@@ -153,6 +153,15 @@ export default function CrewAiEvaluationPrintPage() {
           {data.created_by_name && ` · ${t('평가자', 'Evaluator')}: ${data.created_by_name}`}
         </div>
 
+        {result.availability_status === 'onboard' && (
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: '#fef3c7', border: '1px solid #fde68a', borderRadius: 6, padding: 10, marginBottom: 12 }}>
+            <div>
+              <div style={{ fontWeight: 700, color: '#92400e' }}>{t('현재 승선 중 — 즉시 배치 불가', 'Currently Onboard — Not Immediately Available')}</div>
+              <div style={{ color: '#92400e', marginTop: 2 }}><Highlighted text={result.availability_note} /></div>
+            </div>
+          </div>
+        )}
+
         <SectionTitle>{t('신체/건강 조건', 'Physical / Health Condition')}</SectionTitle>
         <div style={{ marginBottom: 6 }}>
           <Badge text={`${t('건강 리스크', 'Health Risk')}: ${labelOf(HEALTH_RISK_TEXT, result.health_risk_level, lang)}`} colorKey={result.health_risk_level} />

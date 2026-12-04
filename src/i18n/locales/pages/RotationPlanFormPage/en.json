@@ -109,5 +109,7 @@
   "선원이 이 교대 계획에 추가되었습니다": "Crew added to this rotation plan",
   "하단에 새 배정 행이 추가되었습니다 — 날짜·직급을 확인 후 저장하세요.": "A new assignment row was added below — check the dates and rank before saving.",
   "교대계획 작성": "Create Rotation Plan",
-  "배정 인원이 모두 빠진 임시저장 계획 \"{{names}}\"은 자동으로 삭제되었습니다.": "Draft plan \"{{names}}\" had no remaining crew and was automatically deleted."
+  "배정 인원이 모두 빠진 임시저장 계획 \"{{names}}\"은 자동으로 삭제되었습니다.": "Draft plan \"{{names}}\" had no remaining crew and was automatically deleted.",
+  "승선 중인 선원은 제외되었습니다": "Crew already onboard were excluded",
+  "{{names}} — 이미 승선 중이라 바로 승선 계획에 포함할 수 없습니다. 하선 후 다시 시도해주세요.": "{{names}} — already onboard, so they can't be added to a boarding plan right away. Try again after they disembark."
 }
