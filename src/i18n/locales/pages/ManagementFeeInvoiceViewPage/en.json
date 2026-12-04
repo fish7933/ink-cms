@@ -42,5 +42,16 @@
   "금액(USD)": "Amount (USD)",
   "비고": "Remarks",
   "승/하선 비용내역서": "Boarding/Sign-off Cost Statement",
-  "실비 기록이 없습니다.": "No actual cost records."
+  "실비 기록이 없습니다.": "No actual cost records.",
+  "선원 급여": "Crew Salary",
+  "선원 급여 내역서": "Crew Salary Statement",
+  "급여 내역이 없습니다.": "No salary records.",
+  "이름": "Name",
+  "직급": "Rank",
+  "선원급여(USD)": "Crew Salary (USD)",
+  "상병수당(USD)": "Sick Pay (USD)",
+  "재고용수당(USD)": "Re-employment Allowance (USD)",
+  "합계(USD)": "Total (USD)",
+  "{{ship}} 소계": "{{ship}} Subtotal",
+  "전체 합계": "Grand Total"
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import { useParams } from 'react-router-dom';
 import { FileSpreadsheet, FileText, Calculator } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -146,12 +146,16 @@ export default function ManagementFeeInvoiceViewPage() {
       <Tabs defaultValue="cover">
         <TabsList className="h-9">
           <TabsTrigger value="cover" className="text-xs">{t('표지')}</TabsTrigger>
+          <TabsTrigger value="salary" className="text-xs">{t('선원 급여')}</TabsTrigger>
           <TabsTrigger value="detail" className="text-xs">{t('비용상세내역')}</TabsTrigger>
           <TabsTrigger value="actualcost" className="text-xs">{t('승하선 비용상세')}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="cover" className="mt-3">
           <CoverSheetView data={data} docNumber={settings?.doc_number || '-'} companyInfo={companyInfo} usdAccount={usdAccount} krwAccount={krwAccount} />
+        </TabsContent>
+        <TabsContent value="salary" className="mt-3">
+          <CrewSalarySheetView data={data} />
         </TabsContent>
         <TabsContent value="detail" className="mt-3">
           <DetailSheetView data={data} />
@@ -261,6 +265,74 @@ function CoverSheetView({
         <div>Very truly yours,</div>
         <div className="font-semibold">{companyInfo?.name || ''}</div>
       </div>
+    </div>
+  );
+}
+
+// "선원 급여" 탭(사용자 요청 2026-12-04) — "비용상세내역"에는 선박당 급여 총액이 한 줄로만
+// 나와 선원별 내역을 알 수 없으므로, 그 앞에 선원 1명당 1행으로 급여/상병수당/재고용수당을
+// 보여주는 탭을 추가한다. 선박별로 소계를 두고 맨 아래 전체 합계도 둔다.
+function CrewSalarySheetView({ data }: { data: ManagementFeeInvoiceData }) {
+  const { t } = useTranslation('ManagementFeeInvoiceViewPage');
+  const shipsWithCrew = data.ships.filter(s => s.crew_salary_rows.length > 0);
+  const grandGross = data.ships.reduce((s, sh) => s + sh.payroll_gross_minus_obp, 0);
+  const grandSickPay = data.ships.reduce((s, sh) => s + sh.sick_pay_total, 0);
+  const grandReemployment = data.ships.reduce((s, sh) => s + sh.reemployment_allowance_total, 0);
+  const grandTotal = grandGross + grandSickPay + grandReemployment;
+
+  return (
+    <div className="bg-white border rounded-md p-4">
+      <div className="text-center font-bold text-sm mb-3">{t('선원 급여 내역서')}</div>
+      {shipsWithCrew.length === 0 ? (
+        <div className="text-center py-6 text-sm text-gray-400">{t('급여 내역이 없습니다.')}</div>
+      ) : (
+        <div className="overflow-x-auto no-scrollbar">
+          <table className="w-full border-collapse">
+            <thead>
+              <tr>
+                <th className={th}>{t('선박')}</th>
+                <th className={th}>{t('이름')}</th>
+                <th className={th}>{t('직급')}</th>
+                <th className={th}>{t('선원급여(USD)')}</th>
+                <th className={th}>{t('상병수당(USD)')}</th>
+                <th className={th}>{t('재고용수당(USD)')}</th>
+                <th className={`${th} bg-gray-200`}>{t('합계(USD)')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shipsWithCrew.map(ship => (
+                <Fragment key={ship.ship_id}>
+                  {ship.crew_salary_rows.map((r, i) => (
+                    <tr key={`${ship.ship_id}::${r.crew_member_id}`}>
+                      <td className={td}>{i === 0 ? ship.ship_name : ''}</td>
+                      <td className={td}>{r.crew_name}</td>
+                      <td className={td}>{r.rank_name}</td>
+                      <td className={tdRight}>{fmt2(r.gross)}</td>
+                      <td className={tdRight}>{fmt2(r.sick_pay)}</td>
+                      <td className={tdRight}>{fmt2(r.reemployment)}</td>
+                      <td className={`${tdRight} font-semibold`}>{fmt2(r.total)}</td>
+                    </tr>
+                  ))}
+                  <tr key={`${ship.ship_id}::subtotal`} className={totalRow}>
+                    <td className={td} colSpan={3}>{t('{{ship}} 소계', { ship: ship.ship_name })}</td>
+                    <td className={tdRight}>{fmt2(ship.payroll_gross_minus_obp)}</td>
+                    <td className={tdRight}>{fmt2(ship.sick_pay_total)}</td>
+                    <td className={tdRight}>{fmt2(ship.reemployment_allowance_total)}</td>
+                    <td className={tdRight}>{fmt2(ship.payroll_gross_minus_obp + ship.sick_pay_total + ship.reemployment_allowance_total)}</td>
+                  </tr>
+                </Fragment>
+              ))}
+              <tr className={totalRow}>
+                <td className={td} colSpan={3}>{t('전체 합계')}</td>
+                <td className={tdRight}>{fmt2(grandGross)}</td>
+                <td className={tdRight}>{fmt2(grandSickPay)}</td>
+                <td className={tdRight}>{fmt2(grandReemployment)}</td>
+                <td className={tdRight}>{fmt2(grandTotal)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
