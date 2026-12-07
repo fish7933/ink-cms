@@ -1,4 +1,4 @@
-import { useState, useEffect, Fragment } from 'react';
+import { useState, useEffect, useRef, Fragment } from 'react';
 import { useParams } from 'react-router-dom';
 import { FileSpreadsheet, FileText, Calculator } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -290,6 +290,18 @@ function CrewSalaryDetailSheetView({ data }: { data: ManagementFeeInvoiceData })
   const shipsWithCrew = data.ships.filter(s => s.crew_salary_rows.length > 0);
   let rowNo = 0;
 
+  // 스크롤바를 숨겨둔 테이블이라(no-scrollbar) 일반 마우스 휠로는 가로로 넘길 방법이 없다 —
+  // 세로 휠 입력을 가로 스크롤로 바꿔줘서 휠만으로도 좌우로 넘길 수 있게 한다.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = scrollRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      el.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  };
+
   const grand = shipsWithCrew.flatMap(s => s.crew_salary_rows).reduce((acc, r) => ({
     bw: acc.bw + r.bw, ot: acc.ot + r.ot, oa: acc.oa + r.oa, fsa: acc.fsa + r.fsa, lp: acc.lp + r.lp,
     sa: acc.sa + r.sa, ccb: acc.ccb + r.ccb, fksu: acc.fksu + r.fksu, total_wage: acc.total_wage + r.total_wage,
@@ -304,7 +316,7 @@ function CrewSalaryDetailSheetView({ data }: { data: ManagementFeeInvoiceData })
       {shipsWithCrew.length === 0 ? (
         <div className="text-center py-6 text-sm text-gray-400">{t('급여 내역이 없습니다.')}</div>
       ) : (
-        <div className="overflow-x-auto no-scrollbar">
+        <div ref={scrollRef} onWheel={handleWheel} className="overflow-x-auto no-scrollbar">
           <table className="w-full border-collapse">
             <thead>
               <tr>
