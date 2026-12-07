@@ -226,6 +226,7 @@ export interface CrewMember {
   seaman_book_flag_number?: string;
   seaman_book_flag_expiry?: string;
   sid?: string;
+  owner_employee_number?: string; // 선주가 부여한 사번(있는 경우만) — 관리비 청구서 "급여&수당" 탭의 "사번" 열에 쓰임
   contact_phone?: string;
   contact_email?: string;
   availability_status?: 'available' | 'on_board' | 'on_leave' | 'unavailable';

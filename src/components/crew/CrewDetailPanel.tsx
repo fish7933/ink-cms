@@ -189,7 +189,7 @@ const EMPTY_FORM = {
   passport_number: '', passport_expiry: '',
   seaman_book_number: '', seaman_book_expiry: '',
   seaman_book_flag_number: '', seaman_book_flag_expiry: '',
-  sid: '',
+  sid: '', owner_employee_number: '',
 };
 
 function calculateAge(dateOfBirth: string): number {
@@ -594,6 +594,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
         seaman_book_flag_number: data.seaman_book_flag_number || '',
         seaman_book_flag_expiry: data.seaman_book_flag_expiry || '',
         sid: data.sid || '',
+        owner_employee_number: data.owner_employee_number || '',
       });
       setPreviewUrl(data.photo_url || '');
 
@@ -1074,6 +1075,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
         seaman_book_flag_number: formData.seaman_book_flag_number || null,
         seaman_book_flag_expiry: formData.seaman_book_flag_expiry || null,
         sid: formData.sid || null,
+        owner_employee_number: formData.owner_employee_number || null,
         emergency_contacts: emergencyContacts.filter(c => c.name || c.phone),
         certificates: certsWithFiles,
         updated_at: new Date().toISOString(),
@@ -1418,6 +1420,9 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
             </FieldRow>
             <FieldRow label={t('연락처')}><Input value={formData.contact_phone} onChange={e => f('contact_phone', e.target.value)} className="h-9 flex-1" /></FieldRow>
             <FieldRow label={t('이메일')}><Input type="email" value={formData.contact_email} onChange={e => f('contact_email', e.target.value)} className="h-9 flex-1" /></FieldRow>
+            {/* 선주가 부여한 사번 — 있으면 입력(관리비 청구서의 "급여&수당" 탭 "사번" 열에
+                자동으로 들어간다. 사용자 요청 2026-12-04). */}
+            <FieldRow label={t('선주 사번')}><Input value={formData.owner_employee_number} onChange={e => f('owner_employee_number', e.target.value)} className="h-9 flex-1" placeholder={t('선주가 부여한 사번이 있는 경우만 입력')} /></FieldRow>
           </div>
 
           <div className="border-t pt-3 space-y-3">

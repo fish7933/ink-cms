@@ -34,6 +34,7 @@ interface ShipFormData {
   mmsi: string;
   flag: string;
   ship_type: string;
+  fleet_group: string;
   gross_tonnage: string;
   dwt: string;
   gt: string;
@@ -475,6 +476,21 @@ export default function ShipDialog({
                     value={formData.port_of_registry}
                     onChange={(e) => onFormDataChange({...formData, port_of_registry: e.target.value})}
                     placeholder={t('예: Busan')}
+                    className="h-9 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                {/* 선주가 내부적으로 관리하는 상업적 선대 구분(우리 시스템의 선종 자동분류와는
+                    무관) — 관리비 청구서 "급여&수당" 탭에 표시용으로만 쓰인다(사용자 요청 2026-12-04). */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="fleet_group" className="text-xs">{t('선대')}</Label>
+                  <Input
+                    id="fleet_group"
+                    value={formData.fleet_group}
+                    onChange={(e) => onFormDataChange({...formData, fleet_group: e.target.value})}
+                    placeholder={t('예: PLPG,MR')}
                     className="h-9 text-sm"
                   />
                 </div>
