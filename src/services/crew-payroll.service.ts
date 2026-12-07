@@ -139,6 +139,10 @@ interface ContractRow {
   ship_id: string;
   start_date: string;
   end_date: string;
+  // 급여 계산 기준일 — 기본값은 출국일(departure_date, 없으면 승선일)이지만, 특수한 사정으로
+  // 계약서상 시작일부터 급여를 계산해야 하는 계약은 이 값을 'contract_start_date'로 둔다
+  // (사용자 요청 2026-12-04).
+  payroll_basis: 'departure_date' | 'contract_start_date';
 }
 
 interface BuiltPayslip {
@@ -180,9 +184,20 @@ function buildShipPayslips(input: {
   const results: BuiltPayslip[] = [];
 
   for (const rec of records) {
-    // 급여 계산 기준일은 승선일/하선일이 아니라 출국일/귀국일이다 — 입력이 안 된 경우에만
-    // 승선일/하선일로 대체한다(대부분의 기존 기록에는 출국일/귀국일이 없음).
-    const payStart = rec.departure_date || rec.embark_date;
+    // 그 승선 시점(embark_date)에 유효했던 계약 — 현재 status가 아니라 계약기간으로 판단.
+    // 수당 매칭뿐 아니라(아래) 급여 계산 기준일 판단에도 쓴다(사용자 요청 2026-12-04).
+    const candidateContracts = (contractsByCrewMember.get(rec.crew_member_id) || [])
+      .filter(c => c.ship_id === shipId && c.start_date <= rec.embark_date && c.end_date >= rec.embark_date)
+      .sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
+    const contract = candidateContracts[0];
+
+    // 급여 계산 기준일은 원칙적으로 출국일/귀국일이다(승선일/하선일 아님) — 입력이 안 된
+    // 경우에만 승선일/하선일로 대체한다. 다만 그 계약에 "계약 시작일을 급여 시작일로 적용"
+    // (payroll_basis='contract_start_date') 옵션이 켜져 있으면, 특수한 사정으로 실제
+    // 출국일이 아니라 계약서상 시작일부터 급여를 계산한다.
+    const payStart = contract?.payroll_basis === 'contract_start_date'
+      ? contract.start_date
+      : (rec.departure_date || rec.embark_date);
     const payEnd = rec.return_date || rec.disembark_date;
     const overlapStart = payStart > start ? payStart : start;
     const overlapEnd = payEnd && payEnd < end ? payEnd : end;
@@ -286,11 +301,6 @@ function buildShipPayslips(input: {
       });
     }
 
-    // 그 승선 시점(embark_date)에 유효했던 계약 — 현재 status가 아니라 계약기간으로 판단
-    const candidateContracts = (contractsByCrewMember.get(rec.crew_member_id) || [])
-      .filter(c => c.ship_id === shipId && c.start_date <= rec.embark_date && c.end_date >= rec.embark_date)
-      .sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
-    const contract = candidateContracts[0];
     if (contract) {
       const contractItems = allowanceItemsByContractId.get(contract.id) || [];
       contractItems.forEach((a, idx) => {
@@ -354,6 +364,15 @@ export interface GeneratePayrollResult {
   succeeded: { shipId: string; periodId: string; payslipCount: number }[];
   skipped: { shipId: string; reason: 'no_crew' | 'already_exists' }[];
   failed: { shipId: string; error: string }[];
+}
+
+// 승선 중인데 유효한(결재 승인된) 계약이 없는 선원 — 급여대장 경고용(사용자 요청 2026-12-04).
+export interface UnconfirmedContractCrewRow {
+  crew_member_id: string;
+  crew_name: string;
+  rank_label: string;
+  embark_date: string;
+  reason: 'no_contract' | 'not_approved';
 }
 
 export const crewPayrollService = {
@@ -741,7 +760,7 @@ export const crewPayrollService = {
 
     const crewMemberIds = [...new Set(records.map(r => r.crew_member_id))];
     const { data: contractsRaw } = crewMemberIds.length > 0
-      ? await supabase.from('crew_contracts').select('id, crew_member_id, ship_id, start_date, end_date').in('crew_member_id', crewMemberIds)
+      ? await supabase.from('crew_contracts').select('id, crew_member_id, ship_id, start_date, end_date, payroll_basis').in('crew_member_id', crewMemberIds)
       : { data: [] as ContractRow[] };
     const contracts = (contractsRaw || []) as ContractRow[];
     const contractsByCrewMember = new Map<string, ContractRow[]>();
@@ -968,6 +987,52 @@ export const crewPayrollService = {
       const bi = b.rank_id ? rankOrderIndex.get(b.rank_id) ?? ranks.length : ranks.length;
       return ai - bi || a.crew_name.localeCompare(b.crew_name);
     });
+  },
+
+  // 급여명세서 생성 자체는 계약 상태를 보지 않고 승선기록만 보고 돌아가서(buildShipPayslips),
+  // 선원이 "승선 선원" 목록에는 있지만 최초 계약이 아직 결재 승인되지 않은 경우도 조용히
+  // 급여가 생성된다 — 수당 등 조건이 확정 안 된 채로. 담당자가 급여대장에서 바로 알아차릴 수
+  // 있게, 그 달에 승선 중인데 유효한(결재 승인된) 계약이 없는 선원을 찾아준다(사용자 요청
+  // 2026-12-04). 계약 매칭 로직은 buildShipPayslips의 candidateContracts와 동일(ship_id 일치 +
+  // start_date<=embark_date<=end_date, 가장 늦은 시작일 우선).
+  async getCrewWithUnconfirmedContract(shipId: string, yearMonth: string): Promise<UnconfirmedContractCrewRow[]> {
+    const { start, end } = monthRange(yearMonth);
+    const { data: recordsRaw } = await supabase
+      .from('crew_embarkation_records')
+      .select('crew_member_id, embark_date, rank_id, crew_members!crew_member_id(name, name_english), ranks:rank_id(name, rank_code)')
+      .eq('ship_id', shipId)
+      .lte('embark_date', end)
+      .or(`disembark_date.is.null,disembark_date.gte.${start}`);
+    const records = recordsRaw || [];
+    if (records.length === 0) return [];
+
+    const crewMemberIds = [...new Set(records.map(r => r.crew_member_id))];
+    const { data: contractsRaw } = await supabase
+      .from('crew_contracts')
+      .select('crew_member_id, ship_id, start_date, end_date, status')
+      .in('crew_member_id', crewMemberIds)
+      .eq('ship_id', shipId);
+    const contracts = contractsRaw || [];
+
+    const result: UnconfirmedContractCrewRow[] = [];
+    for (const r of records) {
+      const candidates = contracts
+        .filter(c => c.crew_member_id === r.crew_member_id && c.start_date <= r.embark_date && c.end_date >= r.embark_date)
+        .sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
+      const contract = candidates[0];
+      if (contract && contract.status === 'active') continue;
+
+      const crew = r.crew_members as { name?: string; name_english?: string } | null;
+      const rank = r.ranks as { name?: string; rank_code?: string } | null;
+      result.push({
+        crew_member_id: r.crew_member_id,
+        crew_name: crew ? crewDisplayName(crew) : '',
+        rank_label: rank ? `${rank.rank_code} (${rank.name})` : '',
+        embark_date: r.embark_date,
+        reason: contract ? 'not_approved' : 'no_contract',
+      });
+    }
+    return result;
   },
 
   async getPayslipById(id: string): Promise<(CrewPayslipWithDetails & { ship_name: string }) | null> {

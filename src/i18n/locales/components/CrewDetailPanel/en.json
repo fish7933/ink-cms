@@ -318,5 +318,20 @@
   "교대 계획 작성": "Create Rotation Plan",
   "교대계획 작성": "Create Rotation Plan",
   "현재 승선 중 — 즉시 배치 불가": "Currently Onboard — Not Immediately Available",
-  "현재 승선 중 — 하선 후 배치 가능": "Onboard — available after disembarking"
+  "현재 승선 중 — 하선 후 배치 가능": "Onboard — available after disembarking",
+  "계약": "Contract",
+  "현재 승선 선박: {{ship}}": "Currently onboard: {{ship}}",
+  "현재 승선 중인 선박 없음": "Not currently onboard any ship",
+  "새 계약 작성": "Create New Contract",
+  "등록된 계약이 없습니다.": "No contracts registered.",
+  "최초": "Initial",
+  "연장": "Renewal",
+  "이적": "Transfer",
+  "결재대기": "Pending Approval",
+  "완료": "Completed",
+  "해지": "Terminated",
+  "갱신됨": "Renewed",
+  "급여: 계약시작일 기준": "Pay basis: contract start date",
+  "자세히/수정": "Details / Edit",
+  "계약관리": "Contract Management"
 }

@@ -10,13 +10,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
+import { useTabContext } from '@/contexts/TabContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import { getCurrentUser, getShips } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { getEffectiveTemplateForShip, getSalaryComponents } from '@/lib/salary-store';
 import { getRanks } from '@/services/rank.service';
 import { supervisorService } from '@/services/supervisor.service';
-import { crewPayrollService } from '@/services/crew-payroll.service';
+import { crewPayrollService, type UnconfirmedContractCrewRow } from '@/services/crew-payroll.service';
 import { sickPayService } from '@/services/sick-pay.service';
 import { exportCrewPayrollLedgerToExcel } from '@/utils/crew-payroll-export';
 import CrewPayslipDetailView from '@/components/crew-payroll/CrewPayslipDetailView';
@@ -54,6 +55,7 @@ export default function CrewPayrollManagementPage() {
   const { toast } = useToast();
   const permissions = usePermissions('crew_payroll');
   const { t } = useTranslation('CrewPayrollManagementPage');
+  const { openNewTab } = useTabContext();
   const [searchParams] = useSearchParams();
 
   const [ships, setShips] = useState<Ship[]>([]);
@@ -174,6 +176,14 @@ export default function CrewPayrollManagementPage() {
   }, [toast]);
 
   useEffect(() => { loadPayslips(shipId, yearMonth); }, [shipId, yearMonth, loadPayslips]);
+
+  // 승선 중인데 유효한(결재 승인된) 계약이 없는 선원 경고 — 급여 생성 여부와 무관하게 항상
+  // 보여준다(사용자 요청 2026-12-04).
+  const [unconfirmedContractCrew, setUnconfirmedContractCrew] = useState<UnconfirmedContractCrewRow[]>([]);
+  useEffect(() => {
+    if (!shipId || !yearMonth) { setUnconfirmedContractCrew([]); return; }
+    crewPayrollService.getCrewWithUnconfirmedContract(shipId, yearMonth).then(setUnconfirmedContractCrew);
+  }, [shipId, yearMonth]);
 
   const loadSickPay = useCallback(async (sid: string, ym: string) => {
     if (!sid) { setSickPayRows([]); return; }
@@ -644,6 +654,22 @@ export default function CrewPayrollManagementPage() {
               <Save className="w-3.5 h-3.5" />{savingCells ? 'Saving...' : 'Save Changes'}
             </Button>
           </div>
+        </div>
+      )}
+
+      {shipId && unconfirmedContractCrew.length > 0 && (
+        <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 space-y-1.5">
+          <div className="text-xs font-semibold text-amber-800">{t('계약이 아직 확정되지 않은 승선 선원이 있습니다')}</div>
+          {unconfirmedContractCrew.map(c => (
+            <div key={c.crew_member_id} className="flex items-center justify-between gap-3 text-xs text-amber-700">
+              <span>
+                {c.crew_name} ({c.rank_label}) — {c.reason === 'no_contract' ? t('계약이 없습니다') : t('최초 계약이 아직 결재 승인되지 않았습니다')}. {t('수당 등 급여 조건이 확정되지 않았을 수 있습니다.')}
+              </span>
+              <Button type="button" size="sm" variant="outline" className="h-6 text-[11px] shrink-0 bg-white" onClick={() => openNewTab(`/contracts?crew=${c.crew_member_id}`, t('계약관리'), true)}>
+                {t('계약 관리 열기')}
+              </Button>
+            </div>
+          ))}
         </div>
       )}
 

@@ -1,3 +1,9 @@
 {
-  "{{crewName}}의 상병급여를 {{closedDate}}자로 종결하시겠습니까? 다음 달부터는 급여대장에 나타나지 않습니다.": "Close {{crewName}}'s sick pay case as of {{closedDate}}? It will no longer appear in the payroll ledger from next month."
+  "{{crewName}}의 상병급여를 {{closedDate}}자로 종결하시겠습니까? 다음 달부터는 급여대장에 나타나지 않습니다.": "Close {{crewName}}'s sick pay case as of {{closedDate}}? It will no longer appear in the payroll ledger from next month.",
+  "계약이 아직 확정되지 않은 승선 선원이 있습니다": "Some onboard crew still have unconfirmed contracts",
+  "계약이 없습니다": "No contract exists",
+  "최초 계약이 아직 결재 승인되지 않았습니다": "The initial contract hasn't been approved yet",
+  "수당 등 급여 조건이 확정되지 않았을 수 있습니다.": "Allowance and other pay terms may not be finalized yet.",
+  "계약 관리 열기": "Open Contract Management",
+  "계약관리": "Contract Management"
 }

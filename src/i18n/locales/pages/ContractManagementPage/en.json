@@ -55,6 +55,8 @@
   "시작일 *": "Start Date *",
   "종료일 *": "End Date *",
   "기간 (개월)": "Duration (Months)",
+  "출국일 대신 계약 시작일을 급여 계산 기준으로 적용(특수한 경우만)": "Use the contract start date instead of the departure date for payroll (special cases only)",
+  "기본값은 출국일 기준입니다 — 체크하지 않으면 지금처럼 그대로 동작합니다.": "Default is the departure date — leave unchecked and nothing changes.",
   "급여 정보": "Salary Information",
   "기본급": "Base Salary",
   "통화": "Currency",

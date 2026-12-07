@@ -64,6 +64,8 @@ import CrewPayslipDetailView from '@/components/crew-payroll/CrewPayslipDetailVi
 import { sickPayService } from '@/services/sick-pay.service';
 import type { CrewSickPayHistoryRow } from '@/types/sick-pay';
 import { getCrewAiEvaluations, getCrewAiEvaluationResult, saveCrewAiEvaluation, type CrewAiEvaluationLog, type CrewFitEvaluation } from '@/services/crew-ai-evaluation.service';
+import { getContracts } from '@/services/contract.service';
+import type { CrewContractWithDetails } from '@/types/contract';
 import { generateAiCrewEvaluationDocx, aiCrewEvaluationDocxFileName } from '@/lib/ai-crew-evaluation-docx';
 import { downloadBlob } from '@/lib/download-blob';
 
@@ -87,6 +89,16 @@ const CERT_STATUS_LABELS: Record<string, { label: string; color: string }> = {
   expiring_soon: { label: '만료 임박', color: 'bg-amber-100 text-amber-700' },
   expired: { label: '만료', color: 'bg-red-100 text-red-700' },
   unknown: { label: '확인 필요', color: 'bg-gray-100 text-gray-700' },
+};
+
+// 계약 탭(사용자 요청 2026-12-04) — ContractManagementPage.tsx의 TYPE_LABELS와 동일한 값.
+const CONTRACT_TYPE_LABELS: Record<string, string> = { initial: '최초', renewal: '연장', extension: '연장', transfer: '이적' };
+const CONTRACT_STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  draft: { label: '결재대기', color: 'bg-amber-100 text-amber-700' },
+  active: { label: '승인됨', color: 'bg-green-100 text-green-700' },
+  completed: { label: '완료', color: 'bg-gray-100 text-gray-600' },
+  terminated: { label: '해지', color: 'bg-red-100 text-red-700' },
+  renewed: { label: '갱신됨', color: 'bg-blue-100 text-blue-700' },
 };
 
 // AI 평가 문구 안의 마크다운 굵게(**텍스트**) 표시를 하이라이트로 렌더링(사용자 요청,
@@ -356,6 +368,9 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
   const [pendingSeaServiceRecords, setPendingSeaServiceRecords] = useState<AiCrewPrefillPayload['sea_service_records']>([]);
 
   const [seaServiceRecords, setSeaServiceRecords] = useState<SeaServiceRecord[]>([]);
+  // 선원 카드에서 바로 이 선원의 계약을 보고, 새 계약 작성은 전체 계약관리 화면을
+  // ?crew=<id>로 딥링크해서 선원을 다시 찾지 않게 한다(사용자 요청 2026-12-04).
+  const [contracts, setContracts] = useState<CrewContractWithDetails[]>([]);
   const [evaluations, setEvaluations] = useState<CrewEvaluationWithDetails[]>([]);
   const [evaluationCounts, setEvaluationCounts] = useState<Record<string, number>>({});
   const [trainingRecords, setTrainingRecords] = useState<TrainingRecord[]>([]);
@@ -619,7 +634,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
 
   const loadExtendedRecords = async (crewId: string) => {
     try {
-      const [sea, train, med, sal, evals, payroll, sickPay, interviews, aiLogs] = await Promise.all([
+      const [sea, train, med, sal, evals, payroll, sickPay, interviews, aiLogs, contracts] = await Promise.all([
         getSeaServiceRecords(crewId),
         getTrainingRecords(crewId),
         getMedicalRecords(crewId),
@@ -629,6 +644,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
         sickPayService.getCrewSickPayHistory(crewId),
         getCrewInterviewLogs(crewId),
         getCrewAiEvaluations(crewId),
+        getContracts(crewId),
       ]);
       setSeaServiceRecords(sea);
       setTrainingRecords(train);
@@ -639,6 +655,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
       setSickPayHistory(sickPay);
       setInterviewLogs(interviews);
       setAiEvalLogs(aiLogs);
+      setContracts(contracts);
       const counts: Record<string, number> = {};
       evals.forEach(e => { if (e.sea_service_record_id) counts[e.sea_service_record_id] = (counts[e.sea_service_record_id] || 0) + 1; });
       setEvaluationCounts(counts);
@@ -1347,6 +1364,9 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
               <TabsTrigger value="sea_service" className={CARD_TAB_CLASS}>
                 {t('승선경력')}{seaServiceRecords.length > 0 && <span className="ml-1 bg-green-100 text-green-700 rounded-full px-1.5">{seaServiceRecords.length}</span>}
               </TabsTrigger>
+              <TabsTrigger value="contracts" className={CARD_TAB_CLASS}>
+                {t('계약')}{contracts.length > 0 && <span className="ml-1 bg-teal-100 text-teal-700 rounded-full px-1.5">{contracts.length}</span>}
+              </TabsTrigger>
               <TabsTrigger value="training" className={CARD_TAB_CLASS}>
                 {t('교육이력')}{trainingRecords.length > 0 && <span className="ml-1 bg-purple-100 text-purple-700 rounded-full px-1.5">{trainingRecords.length}</span>}
               </TabsTrigger>
@@ -1897,6 +1917,57 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
             <SeaServiceDialog open={seaServiceDialogOpen} onOpenChange={setSeaServiceDialogOpen} crewId={id!} record={editingSeaService} onSuccess={() => loadExtendedRecords(id!)} />
             <SeaServiceEvaluationDialog open={evaluationDialogOpen} onOpenChange={setEvaluationDialogOpen} crewId={id!} record={evaluationDialogRecord} onChanged={() => loadExtendedRecords(id!)} />
             <SeaServiceMedicalDialog open={seaServiceMedicalDialogOpen} onOpenChange={setSeaServiceMedicalDialogOpen} crewId={id!} record={seaServiceMedicalDialogRecord} onChanged={() => loadExtendedRecords(id!)} />
+          </TabsContent>
+        )}
+
+        {/* 계약 — 전체 계약관리 화면(결재선/수당편집기/갱신 체인까지 있는 복잡한 화면)을 선원
+            카드 안에 다시 만들지 않고, ?crew=<id>로 딥링크해서 그 화면을 그 선원이 이미 선택된
+            채로 연다(사용자 요청 2026-12-04 — "전체 선원에서 다시 찾는 이상한 상황" 방지). */}
+        {!isNew && (
+          <TabsContent value="contracts" className="mt-3 data-[state=inactive]:hidden">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="text-xs text-gray-500">
+                  {shipContext?.shipName
+                    ? t('현재 승선 선박: {{ship}}', { ship: [shipContext.shipName, shipContext.ownerName, shipContext.fleetName].filter(Boolean).join(' / ') })
+                    : t('현재 승선 중인 선박 없음')}
+                </div>
+                <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1.5" onClick={() => openNewTab(`/contracts?crew=${id}`, t('계약관리'), true)}>
+                  <Plus className="h-3 w-3" />{t('새 계약 작성')}
+                </Button>
+              </div>
+
+              {contracts.length === 0 ? (
+                <div className="text-center py-10 text-sm text-gray-400 border-2 border-dashed rounded-md">{t('등록된 계약이 없습니다.')}</div>
+              ) : (
+                <div className="space-y-2">
+                  {contracts.map(c => (
+                    <Card key={c.id}>
+                      <CardContent className="p-3 flex items-center justify-between gap-3">
+                        <div className="text-sm space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-medium text-gray-800">{t(CONTRACT_TYPE_LABELS[c.contract_type] || c.contract_type)}</span>
+                            <Badge className={`text-[11px] font-normal ${CONTRACT_STATUS_LABELS[c.status]?.color || 'bg-gray-100 text-gray-600'}`}>
+                              {t(CONTRACT_STATUS_LABELS[c.status]?.label || c.status)}
+                            </Badge>
+                            {c.payroll_basis === 'contract_start_date' && (
+                              <Badge className="text-[11px] font-normal bg-amber-100 text-amber-700">{t('급여: 계약시작일 기준')}</Badge>
+                            )}
+                          </div>
+                          <div className="text-xs text-gray-500">
+                            {c.start_date} ~ {c.end_date} · {c.rank}
+                            {c.salary_amount != null && ` · ${c.salary_amount.toLocaleString()} ${c.salary_currency || 'USD'}`}
+                          </div>
+                        </div>
+                        <Button type="button" size="sm" variant="outline" className="h-7 text-xs shrink-0" onClick={() => openNewTab(`/contracts?crew=${id}&contractId=${c.id}`, t('계약관리'), true)}>
+                          {t('자세히/수정')}
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </div>
           </TabsContent>
         )}
 

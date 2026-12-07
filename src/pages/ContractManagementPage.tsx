@@ -59,7 +59,7 @@ export default function ContractManagementPage() {
   const [activeTab, setActiveTab] = useState('all');
   const [formView, setFormView] = useState<{ record?: CrewContractWithDetails } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ crew_member_id: '', ship_id: '', contract_number: '', contract_type: 'initial', rank: '', start_date: '', end_date: '', duration_months: '', salary_amount: '', salary_currency: 'USD', overtime_rate: '', leave_pay: '', terms_and_conditions: '', notes: '' });
+  const [form, setForm] = useState({ crew_member_id: '', ship_id: '', contract_number: '', contract_type: 'initial', rank: '', start_date: '', end_date: '', duration_months: '', salary_amount: '', salary_currency: 'USD', overtime_rate: '', leave_pay: '', terms_and_conditions: '', notes: '', payroll_basis: 'departure_date' as 'departure_date' | 'contract_start_date' });
 
   const [allowanceItems, setAllowanceItems] = useState<AllowanceItem[]>([]);
   const [contractAllowances, setContractAllowances] = useState<CrewContractAllowanceWithDetails[]>([]);
@@ -165,8 +165,8 @@ export default function ContractManagementPage() {
   }, [permissions.loading, permissions.canView, navigate]);
 
   const openForm = (c?: CrewContractWithDetails) => {
-    if (c) setForm({ crew_member_id: c.crew_member_id, ship_id: c.ship_id || '', contract_number: c.contract_number || '', contract_type: c.contract_type, rank: c.rank, start_date: c.start_date, end_date: c.end_date, duration_months: c.duration_months?.toString() || '', salary_amount: c.salary_amount?.toString() || '', salary_currency: c.salary_currency || 'USD', overtime_rate: c.overtime_rate?.toString() || '', leave_pay: c.leave_pay?.toString() || '', terms_and_conditions: c.terms_and_conditions || '', notes: c.notes || '' });
-    else setForm({ crew_member_id: '', ship_id: '', contract_number: '', contract_type: 'initial', rank: '', start_date: '', end_date: '', duration_months: '', salary_amount: '', salary_currency: 'USD', overtime_rate: '', leave_pay: '', terms_and_conditions: '', notes: '' });
+    if (c) setForm({ crew_member_id: c.crew_member_id, ship_id: c.ship_id || '', contract_number: c.contract_number || '', contract_type: c.contract_type, rank: c.rank, start_date: c.start_date, end_date: c.end_date, duration_months: c.duration_months?.toString() || '', salary_amount: c.salary_amount?.toString() || '', salary_currency: c.salary_currency || 'USD', overtime_rate: c.overtime_rate?.toString() || '', leave_pay: c.leave_pay?.toString() || '', terms_and_conditions: c.terms_and_conditions || '', notes: c.notes || '', payroll_basis: c.payroll_basis || 'departure_date' });
+    else setForm({ crew_member_id: '', ship_id: '', contract_number: '', contract_type: 'initial', rank: '', start_date: '', end_date: '', duration_months: '', salary_amount: '', salary_currency: 'USD', overtime_rate: '', leave_pay: '', terms_and_conditions: '', notes: '', payroll_basis: 'departure_date' });
     setContractAllowances([]);
     setRenewContext(null);
     if (c) loadContractAllowances(c.id);
@@ -181,6 +181,25 @@ export default function ContractManagementPage() {
     if (target) openForm(target);
     setSearchParams(prev => { prev.delete('contractId'); return prev; }, { replace: true });
   }, [contracts, searchParams]);
+
+  // 선원 카드(CrewDetailPanel)의 "계약" 탭에서 ?crew=<crewId>로 넘어올 때 — 전체 선원 중에서
+  // 다시 찾지 않도록 목록을 그 선원으로 필터링하고, ?contractId=가 같이 없으면(= 기존 계약을
+  // 여는 게 아니라 새로 작성하러 온 경우) 새 계약 폼의 선원을 미리 채운다(사용자 요청 2026-12-04).
+  useEffect(() => {
+    const crewId = searchParams.get('crew');
+    if (!crewId || crewOptions.length === 0) return;
+    const crew = crewOptions.find(c => c.id === crewId);
+    if (crew) {
+      setSearchTerm(crew.name);
+      if (!searchParams.get('contractId')) {
+        setForm(prev => ({ ...prev, crew_member_id: crewId }));
+        setContractAllowances([]);
+        setRenewContext(null);
+        setFormView({ record: undefined });
+      }
+    }
+    setSearchParams(prev => { prev.delete('crew'); return prev; }, { replace: true });
+  }, [crewOptions, searchParams]);
 
   // 만료된(또는 만료 예정인) 계약을 갱신 — 이전 계약 정보를 이어받아 새 계약 기간만 다시 입력받는다.
   const openRenewForm = (chain: ContractChain) => {
@@ -202,6 +221,7 @@ export default function ContractManagementPage() {
       leave_pay: prev.leave_pay?.toString() || '',
       terms_and_conditions: prev.terms_and_conditions || '',
       notes: '',
+      payroll_basis: prev.payroll_basis || 'departure_date',
     });
     setContractAllowances([]);
     setRenewContext({ rootId: chain.rootId, previousId: prev.id });
@@ -221,7 +241,7 @@ export default function ContractManagementPage() {
     if (!form.crew_member_id || !form.rank || !form.start_date || !form.end_date) { toast({ title: t('필수 항목을 입력하세요'), variant: 'destructive' }); return; }
     try {
       setSaving(true);
-      const data = { crew_member_id: form.crew_member_id, ship_id: form.ship_id || undefined, contract_number: form.contract_number || undefined, contract_type: form.contract_type as CrewContractWithDetails['contract_type'], root_contract_id: renewContext?.rootId, rank: form.rank, start_date: form.start_date, end_date: form.end_date, duration_months: form.duration_months ? parseInt(form.duration_months) : undefined, salary_amount: form.salary_amount ? parseFloat(form.salary_amount) : undefined, salary_currency: form.salary_currency, overtime_rate: form.overtime_rate ? parseFloat(form.overtime_rate) : undefined, leave_pay: form.leave_pay ? parseFloat(form.leave_pay) : undefined, terms_and_conditions: form.terms_and_conditions || undefined, status: (formView?.record?.status || 'active') as CrewContractWithDetails['status'], notes: form.notes || undefined };
+      const data = { crew_member_id: form.crew_member_id, ship_id: form.ship_id || undefined, contract_number: form.contract_number || undefined, contract_type: form.contract_type as CrewContractWithDetails['contract_type'], root_contract_id: renewContext?.rootId, rank: form.rank, start_date: form.start_date, end_date: form.end_date, duration_months: form.duration_months ? parseInt(form.duration_months) : undefined, salary_amount: form.salary_amount ? parseFloat(form.salary_amount) : undefined, salary_currency: form.salary_currency, overtime_rate: form.overtime_rate ? parseFloat(form.overtime_rate) : undefined, leave_pay: form.leave_pay ? parseFloat(form.leave_pay) : undefined, terms_and_conditions: form.terms_and_conditions || undefined, status: (formView?.record?.status || 'active') as CrewContractWithDetails['status'], notes: form.notes || undefined, payroll_basis: form.payroll_basis };
       if (formView?.record) {
         await updateContract(formView.record.id, data);
         toast({ title: t('수정 완료') });
@@ -369,6 +389,20 @@ export default function ContractManagementPage() {
                 <div className="space-y-1.5"><Label className="text-xs">{t('시작일 *')}</Label><Input type="date" value={form.start_date} onChange={e => setForm({ ...form, start_date: e.target.value })} className="h-9 text-sm" /></div>
                 <div className="space-y-1.5"><Label className="text-xs">{t('종료일 *')}</Label><Input type="date" value={form.end_date} onChange={e => setForm({ ...form, end_date: e.target.value })} className="h-9 text-sm" /></div>
                 <div className="space-y-1.5"><Label className="text-xs">{t('기간 (개월)')}</Label><Input type="number" value={form.duration_months} className="h-9 text-sm" readOnly /></div>
+              </div>
+              {/* 급여 계산 기준일 — 기본은 출국일, 특수한 사정이 있을 때만 계약 시작일로
+                  전환(사용자 요청 2026-12-04). */}
+              <div className="flex items-start gap-2 bg-gray-50 rounded-md p-2.5">
+                <Checkbox
+                  id="payroll_basis_contract"
+                  checked={form.payroll_basis === 'contract_start_date'}
+                  onCheckedChange={checked => setForm({ ...form, payroll_basis: checked ? 'contract_start_date' : 'departure_date' })}
+                  className="mt-0.5"
+                />
+                <Label htmlFor="payroll_basis_contract" className="text-xs leading-snug cursor-pointer">
+                  {t('출국일 대신 계약 시작일을 급여 계산 기준으로 적용(특수한 경우만)')}
+                  <span className="block text-[11px] text-gray-400 mt-0.5">{t('기본값은 출국일 기준입니다 — 체크하지 않으면 지금처럼 그대로 동작합니다.')}</span>
+                </Label>
               </div>
               <div className="border-t pt-3"><p className="text-xs font-semibold text-gray-600 mb-2">{t('급여 정보')}</p>
                 <div className="grid grid-cols-4 gap-3">

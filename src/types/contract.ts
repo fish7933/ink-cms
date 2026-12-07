@@ -18,6 +18,9 @@ export interface CrewContract {
   leave_pay?: number;
   terms_and_conditions?: string;
   status: 'draft' | 'active' | 'completed' | 'terminated' | 'renewed';
+  // 급여 계산 기준일 — 기본값 'departure_date'(출국일), 특수한 사정이 있을 때만
+  // 'contract_start_date'(계약 시작일)로 전환(사용자 요청 2026-12-04).
+  payroll_basis?: 'departure_date' | 'contract_start_date';
   terminated_reason?: string;
   terminated_date?: string;
   document_url?: string;
