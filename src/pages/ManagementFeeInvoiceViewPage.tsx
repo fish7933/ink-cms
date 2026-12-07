@@ -269,9 +269,22 @@ function CoverSheetView({
   );
 }
 
+// 식별 열(No.~승/하선, 9열) — 엑셀처럼 이 열들은 고정하고 그 뒤(급여일수~상병수당)만 가로
+// 스크롤되게 한다. 폭을 픽셀로 고정해야 sticky left 오프셋을 미리 계산할 수 있다.
+const FROZEN_COL_WIDTHS = [36, 88, 76, 88, 64, 104, 76, 76, 56];
+const FROZEN_COL_LEFTS = FROZEN_COL_WIDTHS.reduce<number[]>((acc, w, i) => {
+  acc.push(i === 0 ? 0 : acc[i - 1] + FROZEN_COL_WIDTHS[i - 1]);
+  return acc;
+}, []);
+const FROZEN_TOTAL_WIDTH = FROZEN_COL_WIDTHS.reduce((s, w) => s + w, 0);
+const frozenStyle = (i: number) => ({ position: 'sticky' as const, left: FROZEN_COL_LEFTS[i], width: FROZEN_COL_WIDTHS[i], minWidth: FROZEN_COL_WIDTHS[i], zIndex: 10 });
+const frozenEdge = 'shadow-[2px_0_3px_-1px_rgba(0,0,0,0.2)]';
+
 // "급여&수당" 탭(사용자 요청 2026-12-07) — KSS Line 실제 발행 청구서 엑셀의 "급여&수당" 시트를
 // 그대로 재현한다. 선원(승선기록) 1건당 1행(승진 발령이 있으면 2행)으로, 엑셀과 동일한 열
 // 순서를 쓴다. 열이 많아 폭이 넓으므로 가로 스크롤이 필요하다(스크롤바는 숨김 — no-scrollbar).
+// 엑셀처럼 식별 열(선명~승/하선)은 고정해, 숫자 열을 옆으로 넘기면서 봐도 그 선원이 누군지
+// 계속 보이게 한다(사용자 요청 2026-12-07).
 function CrewSalaryDetailSheetView({ data }: { data: ManagementFeeInvoiceData }) {
   const { t } = useTranslation('ManagementFeeInvoiceViewPage');
   const shipsWithCrew = data.ships.filter(s => s.crew_salary_rows.length > 0);
@@ -295,15 +308,15 @@ function CrewSalaryDetailSheetView({ data }: { data: ManagementFeeInvoiceData })
           <table className="w-full border-collapse">
             <thead>
               <tr>
-                <th className={th}>No.</th>
-                <th className={th}>{t('선명')}</th>
-                <th className={th}>{t('사번')}</th>
-                <th className={th}>{t('여권')}</th>
-                <th className={th}>{t('직책')}</th>
-                <th className={th}>{t('성명')}</th>
-                <th className={th}>{t('승선일')}</th>
-                <th className={th}>{t('하선일')}</th>
-                <th className={th}>{t('승/하선')}</th>
+                <th className={th} style={frozenStyle(0)}>No.</th>
+                <th className={th} style={frozenStyle(1)}>{t('선명')}</th>
+                <th className={th} style={frozenStyle(2)}>{t('사번')}</th>
+                <th className={th} style={frozenStyle(3)}>{t('여권')}</th>
+                <th className={th} style={frozenStyle(4)}>{t('직책')}</th>
+                <th className={th} style={frozenStyle(5)}>{t('성명')}</th>
+                <th className={th} style={frozenStyle(6)}>{t('승선일')}</th>
+                <th className={th} style={frozenStyle(7)}>{t('하선일')}</th>
+                <th className={`${th} ${frozenEdge}`} style={frozenStyle(8)}>{t('승/하선')}</th>
                 <th className={th}>{t('급여일수')}</th>
                 <th className={th}>{t('대리점비 계산일수')}</th>
                 <th className={th}>B/W</th>
@@ -335,15 +348,15 @@ function CrewSalaryDetailSheetView({ data }: { data: ManagementFeeInvoiceData })
                     rowNo += 1;
                     return (
                       <tr key={`${ship.ship_id}::${r.crew_member_id}::${i}`}>
-                        <td className={`${td} text-center`}>{rowNo}</td>
-                        <td className={td}>{r.ship_name}</td>
-                        <td className={td}>{r.owner_employee_number}</td>
-                        <td className={td}>{r.passport_number}</td>
-                        <td className={td}>{r.rank_label}</td>
-                        <td className={td}>{r.crew_name}</td>
-                        <td className={`${td} text-center`}>{r.embark_date}</td>
-                        <td className={`${td} text-center`}>{r.disembark_date}</td>
-                        <td className={`${td} text-center`}>{r.on_off_flag}</td>
+                        <td className={`${td} text-center bg-white`} style={frozenStyle(0)}>{rowNo}</td>
+                        <td className={`${td} bg-white`} style={frozenStyle(1)}>{r.ship_name}</td>
+                        <td className={`${td} bg-white`} style={frozenStyle(2)}>{r.owner_employee_number}</td>
+                        <td className={`${td} bg-white`} style={frozenStyle(3)}>{r.passport_number}</td>
+                        <td className={`${td} bg-white`} style={frozenStyle(4)}>{r.rank_label}</td>
+                        <td className={`${td} bg-white`} style={frozenStyle(5)}>{r.crew_name}</td>
+                        <td className={`${td} text-center bg-white`} style={frozenStyle(6)}>{r.embark_date}</td>
+                        <td className={`${td} text-center bg-white`} style={frozenStyle(7)}>{r.disembark_date}</td>
+                        <td className={`${td} text-center bg-white ${frozenEdge}`} style={frozenStyle(8)}>{r.on_off_flag}</td>
                         <td className={`${td} text-center`}>{r.salary_days || ''}</td>
                         <td className={`${td} text-center`}>{r.agency_calc_days || ''}</td>
                         <td className={tdRight}>{fmt2(r.bw)}</td>
@@ -372,7 +385,9 @@ function CrewSalaryDetailSheetView({ data }: { data: ManagementFeeInvoiceData })
                 </Fragment>
               ))}
               <tr className={totalRow}>
-                <td className={td} colSpan={11}>{t('전체 합계')}</td>
+                <td className={`${td} bg-gray-50`} colSpan={9} style={{ position: 'sticky', left: 0, width: FROZEN_TOTAL_WIDTH, minWidth: FROZEN_TOTAL_WIDTH, zIndex: 10 }}>{t('전체 합계')}</td>
+                <td className={td}></td>
+                <td className={td}></td>
                 <td className={tdRight}>{fmt2(grand.bw)}</td>
                 <td className={tdRight}>{fmt2(grand.ot)}</td>
                 <td className={tdRight}>{fmt2(grand.oa)}</td>
