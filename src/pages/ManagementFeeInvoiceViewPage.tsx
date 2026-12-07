@@ -146,7 +146,7 @@ export default function ManagementFeeInvoiceViewPage() {
       <Tabs defaultValue="cover">
         <TabsList className="h-9">
           <TabsTrigger value="cover" className="text-xs">{t('표지')}</TabsTrigger>
-          <TabsTrigger value="salary" className="text-xs">{t('선원 급여')}</TabsTrigger>
+          <TabsTrigger value="salary" className="text-xs">{t('급여&수당')}</TabsTrigger>
           <TabsTrigger value="detail" className="text-xs">{t('비용상세내역')}</TabsTrigger>
           <TabsTrigger value="actualcost" className="text-xs">{t('승하선 비용상세')}</TabsTrigger>
         </TabsList>
@@ -155,7 +155,7 @@ export default function ManagementFeeInvoiceViewPage() {
           <CoverSheetView data={data} docNumber={settings?.doc_number || '-'} companyInfo={companyInfo} usdAccount={usdAccount} krwAccount={krwAccount} />
         </TabsContent>
         <TabsContent value="salary" className="mt-3">
-          <CrewSalarySheetView data={data} />
+          <CrewSalaryDetailSheetView data={data} />
         </TabsContent>
         <TabsContent value="detail" className="mt-3">
           <DetailSheetView data={data} />
@@ -269,20 +269,25 @@ function CoverSheetView({
   );
 }
 
-// "선원 급여" 탭(사용자 요청 2026-12-04) — "비용상세내역"에는 선박당 급여 총액이 한 줄로만
-// 나와 선원별 내역을 알 수 없으므로, 그 앞에 선원 1명당 1행으로 급여/상병수당/재고용수당을
-// 보여주는 탭을 추가한다. 선박별로 소계를 두고 맨 아래 전체 합계도 둔다.
-function CrewSalarySheetView({ data }: { data: ManagementFeeInvoiceData }) {
+// "급여&수당" 탭(사용자 요청 2026-12-07) — KSS Line 실제 발행 청구서 엑셀의 "급여&수당" 시트를
+// 그대로 재현한다. 선원(승선기록) 1건당 1행(승진 발령이 있으면 2행)으로, 엑셀과 동일한 열
+// 순서를 쓴다. 열이 많아 폭이 넓으므로 가로 스크롤이 필요하다(스크롤바는 숨김 — no-scrollbar).
+function CrewSalaryDetailSheetView({ data }: { data: ManagementFeeInvoiceData }) {
   const { t } = useTranslation('ManagementFeeInvoiceViewPage');
   const shipsWithCrew = data.ships.filter(s => s.crew_salary_rows.length > 0);
-  const grandGross = data.ships.reduce((s, sh) => s + sh.payroll_gross_minus_obp, 0);
-  const grandSickPay = data.ships.reduce((s, sh) => s + sh.sick_pay_total, 0);
-  const grandReemployment = data.ships.reduce((s, sh) => s + sh.reemployment_allowance_total, 0);
-  const grandTotal = grandGross + grandSickPay + grandReemployment;
+  let rowNo = 0;
+
+  const grand = shipsWithCrew.flatMap(s => s.crew_salary_rows).reduce((acc, r) => ({
+    bw: acc.bw + r.bw, ot: acc.ot + r.ot, oa: acc.oa + r.oa, fsa: acc.fsa + r.fsa, lp: acc.lp + r.lp,
+    sa: acc.sa + r.sa, ccb: acc.ccb + r.ccb, fksu: acc.fksu + r.fksu, total_wage: acc.total_wage + r.total_wage,
+    obp: acc.obp + r.obp, reemployment: acc.reemployment + r.reemployment, agency_fee: acc.agency_fee + r.agency_fee,
+    kpi: acc.kpi + r.kpi, sd_fee: acc.sd_fee + r.sd_fee, dispatch_fee: acc.dispatch_fee + r.dispatch_fee,
+    comms_fee: acc.comms_fee + r.comms_fee, sick_pay: acc.sick_pay + r.sick_pay,
+  }), { bw: 0, ot: 0, oa: 0, fsa: 0, lp: 0, sa: 0, ccb: 0, fksu: 0, total_wage: 0, obp: 0, reemployment: 0, agency_fee: 0, kpi: 0, sd_fee: 0, dispatch_fee: 0, comms_fee: 0, sick_pay: 0 });
 
   return (
     <div className="bg-white border rounded-md p-4">
-      <div className="text-center font-bold text-sm mb-3">{t('선원 급여 내역서')}</div>
+      <div className="text-center font-bold text-sm mb-3">{t('급여&수당 내역서')}</div>
       {shipsWithCrew.length === 0 ? (
         <div className="text-center py-6 text-sm text-gray-400">{t('급여 내역이 없습니다.')}</div>
       ) : (
@@ -290,44 +295,104 @@ function CrewSalarySheetView({ data }: { data: ManagementFeeInvoiceData }) {
           <table className="w-full border-collapse">
             <thead>
               <tr>
-                <th className={th}>{t('선박')}</th>
-                <th className={th}>{t('이름')}</th>
-                <th className={th}>{t('직급')}</th>
-                <th className={th}>{t('선원급여(USD)')}</th>
-                <th className={th}>{t('상병수당(USD)')}</th>
-                <th className={th}>{t('재고용수당(USD)')}</th>
-                <th className={`${th} bg-gray-200`}>{t('합계(USD)')}</th>
+                <th className={th}>No.</th>
+                <th className={th}>{t('선명')}</th>
+                <th className={th}>{t('사번')}</th>
+                <th className={th}>{t('여권')}</th>
+                <th className={th}>{t('직책')}</th>
+                <th className={th}>{t('성명')}</th>
+                <th className={th}>{t('승선일')}</th>
+                <th className={th}>{t('하선일')}</th>
+                <th className={th}>{t('승/하선')}</th>
+                <th className={th}>{t('급여일수')}</th>
+                <th className={th}>{t('대리점비 계산일수')}</th>
+                <th className={th}>B/W</th>
+                <th className={th}>O/T</th>
+                <th className={th}>O/A</th>
+                <th className={th}>F/S/A</th>
+                <th className={th}>L/P</th>
+                <th className={th}>S/A</th>
+                <th className={th}>C/C/B</th>
+                <th className={th}>FKSU</th>
+                <th className={`${th} bg-gray-200`}>{t('월급여')}</th>
+                <th className={th}>OBP</th>
+                <th className={th}>{t('재고용수당')}</th>
+                <th className={th}>{t('대리점비')}</th>
+                <th className={th}>KPI</th>
+                <th className={th}>SD Fee</th>
+                <th className={th}>{t('선발비')}</th>
+                <th className={th}>{t('통신비')}</th>
+                <th className={th}>{t('비고')}</th>
+                <th className={th}>{t('선대')}</th>
+                <th className={th}>{t('국적')}</th>
+                <th className={th}>{t('상병수당')}</th>
               </tr>
             </thead>
             <tbody>
               {shipsWithCrew.map(ship => (
                 <Fragment key={ship.ship_id}>
-                  {ship.crew_salary_rows.map((r, i) => (
-                    <tr key={`${ship.ship_id}::${r.crew_member_id}`}>
-                      <td className={td}>{i === 0 ? ship.ship_name : ''}</td>
-                      <td className={td}>{r.crew_name}</td>
-                      <td className={td}>{r.rank_name}</td>
-                      <td className={tdRight}>{fmt2(r.gross)}</td>
-                      <td className={tdRight}>{fmt2(r.sick_pay)}</td>
-                      <td className={tdRight}>{fmt2(r.reemployment)}</td>
-                      <td className={`${tdRight} font-semibold`}>{fmt2(r.total)}</td>
-                    </tr>
-                  ))}
-                  <tr key={`${ship.ship_id}::subtotal`} className={totalRow}>
-                    <td className={td} colSpan={3}>{t('{{ship}} 소계', { ship: ship.ship_name })}</td>
-                    <td className={tdRight}>{fmt2(ship.payroll_gross_minus_obp)}</td>
-                    <td className={tdRight}>{fmt2(ship.sick_pay_total)}</td>
-                    <td className={tdRight}>{fmt2(ship.reemployment_allowance_total)}</td>
-                    <td className={tdRight}>{fmt2(ship.payroll_gross_minus_obp + ship.sick_pay_total + ship.reemployment_allowance_total)}</td>
-                  </tr>
+                  {ship.crew_salary_rows.map((r, i) => {
+                    rowNo += 1;
+                    return (
+                      <tr key={`${ship.ship_id}::${r.crew_member_id}::${i}`}>
+                        <td className={`${td} text-center`}>{rowNo}</td>
+                        <td className={td}>{r.ship_name}</td>
+                        <td className={td}>{r.owner_employee_number}</td>
+                        <td className={td}>{r.passport_number}</td>
+                        <td className={td}>{r.rank_label}</td>
+                        <td className={td}>{r.crew_name}</td>
+                        <td className={`${td} text-center`}>{r.embark_date}</td>
+                        <td className={`${td} text-center`}>{r.disembark_date}</td>
+                        <td className={`${td} text-center`}>{r.on_off_flag}</td>
+                        <td className={`${td} text-center`}>{r.salary_days || ''}</td>
+                        <td className={`${td} text-center`}>{r.agency_calc_days || ''}</td>
+                        <td className={tdRight}>{fmt2(r.bw)}</td>
+                        <td className={tdRight}>{fmt2(r.ot)}</td>
+                        <td className={tdRight}>{fmt2(r.oa)}</td>
+                        <td className={tdRight}>{fmt2(r.fsa)}</td>
+                        <td className={tdRight}>{fmt2(r.lp)}</td>
+                        <td className={tdRight}>{fmt2(r.sa)}</td>
+                        <td className={tdRight}>{fmt2(r.ccb)}</td>
+                        <td className={tdRight}>{fmt2(r.fksu)}</td>
+                        <td className={`${tdRight} font-semibold bg-gray-50`}>{fmt2(r.total_wage)}</td>
+                        <td className={tdRight}>{fmt2(r.obp)}</td>
+                        <td className={tdRight}>{fmt2(r.reemployment)}</td>
+                        <td className={tdRight}>{fmt2(r.agency_fee)}</td>
+                        <td className={tdRight}>{fmt2(r.kpi)}</td>
+                        <td className={tdRight}>{fmt2(r.sd_fee)}</td>
+                        <td className={tdRight}>{fmt2(r.dispatch_fee)}</td>
+                        <td className={tdRight}>{fmt2(r.comms_fee)}</td>
+                        <td className={td}>{r.remark}</td>
+                        <td className={td}>{r.fleet_group}</td>
+                        <td className={`${td} text-center`}>{r.nationality}</td>
+                        <td className={tdRight}>{fmt2(r.sick_pay)}</td>
+                      </tr>
+                    );
+                  })}
                 </Fragment>
               ))}
               <tr className={totalRow}>
-                <td className={td} colSpan={3}>{t('전체 합계')}</td>
-                <td className={tdRight}>{fmt2(grandGross)}</td>
-                <td className={tdRight}>{fmt2(grandSickPay)}</td>
-                <td className={tdRight}>{fmt2(grandReemployment)}</td>
-                <td className={tdRight}>{fmt2(grandTotal)}</td>
+                <td className={td} colSpan={11}>{t('전체 합계')}</td>
+                <td className={tdRight}>{fmt2(grand.bw)}</td>
+                <td className={tdRight}>{fmt2(grand.ot)}</td>
+                <td className={tdRight}>{fmt2(grand.oa)}</td>
+                <td className={tdRight}>{fmt2(grand.fsa)}</td>
+                <td className={tdRight}>{fmt2(grand.lp)}</td>
+                <td className={tdRight}>{fmt2(grand.sa)}</td>
+                <td className={tdRight}>{fmt2(grand.ccb)}</td>
+                <td className={tdRight}>{fmt2(grand.fksu)}</td>
+                <td className={tdRight}>{fmt2(grand.total_wage)}</td>
+                <td className={tdRight}>{fmt2(grand.obp)}</td>
+                <td className={tdRight}>{fmt2(grand.reemployment)}</td>
+                <td className={tdRight}>{fmt2(grand.agency_fee)}</td>
+                <td className={tdRight}>{fmt2(grand.kpi)}</td>
+                <td className={tdRight}>{fmt2(grand.sd_fee)}</td>
+                <td className={tdRight}>{fmt2(grand.dispatch_fee)}</td>
+                <td className={tdRight}>{fmt2(grand.comms_fee)}</td>
+                <td className={td}></td>
+                <td className={td}></td>
+                <td className={td}></td>
+                <td className={tdRight}>{fmt2(grand.sick_pay)}</td>
               </tr>
             </tbody>
           </table>

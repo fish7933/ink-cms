@@ -9,6 +9,68 @@ function monthRange(yearMonth: string): { start: string; end: string } {
   return { start: `${yearMonth}-01`, end: `${yearMonth}-${String(end).padStart(2, '0')}` };
 }
 
+function daysBetweenInclusive(startDate: string, endDate: string): number {
+  const a = new Date(`${startDate}T00:00:00Z`).getTime();
+  const b = new Date(`${endDate}T00:00:00Z`).getTime();
+  return Math.round((b - a) / 86400000) + 1;
+}
+
+function addDays(dateStr: string, delta: number): string {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+
+// 승진 반영 — 발령(crew_dispatch_orders, status='executed')의 effective_date가 이 선원의
+// 그 달 승선 구간 안에 있으면, 1행을 구직급 "하선"행 + 신직급 "승선"행으로 나누고 금액을
+// 날짜 비중으로 일할 분배한다. crew_dispatch_orders가 현재 운영 DB에 0건이라 실 데이터로
+// 검증된 적은 없음 — 실제 승진 케이스가 생기면 한 번 더 확인 필요.
+function splitRowForPromotion(
+  row: ManagementFeeInvoiceCrewSalaryRow,
+  dispatch: { new_rank_id: string | null; new_grade: string | null; effective_date: string },
+  rankById: Map<string, { id: string; name: string; rank_code: string }>,
+  monthStart: string,
+  monthEnd: string,
+): ManagementFeeInvoiceCrewSalaryRow[] {
+  const rowStart = row.embark_date || monthStart;
+  const rowEnd = row.disembark_date || monthEnd;
+  if (dispatch.effective_date <= rowStart || dispatch.effective_date > rowEnd) return [row];
+
+  const totalDays = daysBetweenInclusive(rowStart, rowEnd);
+  if (totalDays <= 0) return [row];
+  const daysBefore = daysBetweenInclusive(rowStart, addDays(dispatch.effective_date, -1));
+  const daysAfter = totalDays - daysBefore;
+  if (daysBefore <= 0 || daysAfter <= 0) return [row];
+  const ratioBefore = daysBefore / totalDays;
+  const ratioAfter = daysAfter / totalDays;
+
+  const prorate = (ratio: number): ManagementFeeInvoiceCrewSalaryRow => ({
+    ...row,
+    salary_days: Math.round(row.salary_days * ratio),
+    agency_calc_days: Math.round(row.agency_calc_days * ratio),
+    bw: row.bw * ratio, ot: row.ot * ratio, oa: row.oa * ratio, fsa: row.fsa * ratio,
+    lp: row.lp * ratio, sa: row.sa * ratio, ccb: row.ccb * ratio, fksu: row.fksu * ratio,
+    total_wage: row.total_wage * ratio, obp: row.obp * ratio, reemployment: row.reemployment * ratio,
+    agency_fee: row.agency_fee * ratio, kpi: row.kpi * ratio, sd_fee: row.sd_fee * ratio,
+    dispatch_fee: row.dispatch_fee * ratio, comms_fee: row.comms_fee * ratio, sick_pay: row.sick_pay * ratio,
+  });
+
+  const newRank = dispatch.new_rank_id ? rankById.get(dispatch.new_rank_id) : null;
+
+  const oldRow = prorate(ratioBefore);
+  oldRow.disembark_date = addDays(dispatch.effective_date, -1);
+  oldRow.on_off_flag = 'OFF';
+  oldRow.remark = [row.remark, '승진(하선)'].filter(Boolean).join(' ');
+
+  const newRow = prorate(ratioAfter);
+  newRow.embark_date = dispatch.effective_date;
+  newRow.on_off_flag = 'ON';
+  newRow.rank_label = newRank ? `${newRank.rank_code}${dispatch.new_grade ? `(${dispatch.new_grade})` : ''}` : row.rank_label;
+  newRow.remark = '승진(재승선)';
+
+  return [oldRow, newRow];
+}
+
 export interface ManagementFeeInvoiceSettings {
   id: string;
   owner_id: string;
@@ -28,16 +90,41 @@ export interface ManagementFeeInvoiceListRow extends ManagementFeeInvoiceSetting
   owner_name: string;
 }
 
-// "선원 급여" 탭(사용자 요청 2026-12-04)용 — payroll_gross_minus_obp/sick_pay_total은 선박
-// 전체 합계라 선원별 내역이 안 보이므로, 선원 1명당 1행으로 따로 둔다.
+// "급여&수당" 탭(사용자 요청 2026-12-07) — KSS Line 실제 청구서 엑셀의 "급여&수당" 시트를
+// 그대로 재현한다. payroll_gross_minus_obp/sick_pay_total은 선박 전체 합계라 선원별 내역이
+// 안 보이므로, 선원(승선기록) 1건당 1행(승진 시 2행)으로 따로 둔다.
 export interface ManagementFeeInvoiceCrewSalaryRow {
   crew_member_id: string;
+  ship_name: string;
+  owner_employee_number: string;
+  passport_number: string;
+  rank_label: string; // "1/E(C)" — rank_code + (등급)
   crew_name: string;
-  rank_name: string;
-  gross: number; // 선주 청구 급여(OBP/FKSU 공제 후, 재고용수당 제외)
-  sick_pay: number;
+  embark_date: string; // 이 달에 속한 것만, 없으면 ''
+  disembark_date: string;
+  on_off_flag: 'ON' | 'OFF' | '';
+  salary_days: number;
+  agency_calc_days: number;
+  bw: number;
+  ot: number;
+  oa: number;
+  fsa: number;
+  lp: number;
+  sa: number;
+  ccb: number;
+  fksu: number;
+  total_wage: number; // 선주 청구 급여(OBP/FKSU 공제 후, 재고용수당 제외) — bw+ot+oa+fsa+lp+sa+ccb 등 전체 earning 합 - fksu
+  obp: number;
   reemployment: number;
-  total: number;
+  agency_fee: number;
+  kpi: number;
+  sd_fee: number;
+  dispatch_fee: number;
+  comms_fee: number;
+  remark: string;
+  fleet_group: string;
+  nationality: string;
+  sick_pay: number;
 }
 
 export interface ManagementFeeInvoiceShipData {
@@ -235,8 +322,8 @@ export const managementFeeInvoiceService = {
     const savedRates = await exchangeRateService.getExchangeRates(yearMonth);
     const krwRate = savedRates['KRW'] ?? await exchangeRateService.getLatestRate('KRW', yearMonth);
 
-    const { data: shipsRaw } = await supabase.from('ships').select('id, name').eq('owner_id', ownerId).order('name');
-    const allOwnerShips = (shipsRaw || []).map(s => ({ id: String(s.id), name: s.name as string }));
+    const { data: shipsRaw } = await supabase.from('ships').select('id, name, fleet_group').eq('owner_id', ownerId).order('name');
+    const allOwnerShips = (shipsRaw || []).map(s => ({ id: String(s.id), name: s.name as string, fleet_group: (s.fleet_group as string) || '' }));
     if (allOwnerShips.length === 0) {
       return { owner_id: ownerId, owner_name: owner.name, year_month: yearMonth, krw_rate_to_usd: krwRate, ships: [], ships_missing_calc: [], grand_total_usd: 0, grand_total_krw: 0 };
     }
@@ -270,7 +357,7 @@ export const managementFeeInvoiceService = {
 
     const periodIds = [...periodByShip.values()];
     const [{ data: linesRaw }, { data: capsRaw }, { data: actualCostRaw }, { data: feeItemsRaw }] = await Promise.all([
-      periodIds.length > 0 ? supabase.from('management_fee_lines').select('period_id, fee_item_id, template_item_id, amount, currency').in('period_id', periodIds) : Promise.resolve({ data: [] as { period_id: string; fee_item_id: string; template_item_id: string | null; amount: number | null; currency: string }[] }),
+      periodIds.length > 0 ? supabase.from('management_fee_lines').select('period_id, fee_item_id, template_item_id, amount, currency, crew_member_id, days_served').in('period_id', periodIds) : Promise.resolve({ data: [] as { period_id: string; fee_item_id: string; template_item_id: string | null; amount: number | null; currency: string; crew_member_id: string | null; days_served: number | null }[] }),
       periodIds.length > 0 ? supabase.from('management_fee_ship_item_caps').select('period_id, fee_item_id, currency, billed_total').in('period_id', periodIds) : Promise.resolve({ data: [] as { period_id: string; fee_item_id: string; currency: string; billed_total: number }[] }),
       periodIds.length > 0 ? supabase.from('management_fee_actual_cost_entries').select('period_id, fee_item_id, amount_usd').in('period_id', periodIds) : Promise.resolve({ data: [] as { period_id: string; fee_item_id: string; amount_usd: number }[] }),
       supabase.from('management_fee_items').select('id, name'),
@@ -346,6 +433,32 @@ export const managementFeeInvoiceService = {
       addVatBase(l.period_id, String(l.fee_item_id), usdAmount);
     }
 
+    // "급여&수당" 탭의 대리점비/KPI/SD Fee/선발비/통신비/대리점비 계산일수 열 — 선박 합계가
+    // 아니라 선원 단위로 보여줘야 하므로, 상한(cap) 적용 여부와 무관하게 각 라인의 원래 금액을
+    // crew_member_id별로 따로 쌓아둔다(상한은 선박 전체 합계 개념이라 선원별 행에는 적용하지 않음).
+    const FEE_ITEM_TO_ROW_FIELD: Record<string, keyof Pick<ManagementFeeInvoiceCrewSalaryRow, 'agency_fee' | 'kpi' | 'sd_fee' | 'dispatch_fee' | 'comms_fee'>> = {
+      '대리점비': 'agency_fee',
+      'KPI Contribution': 'kpi',
+      'SD Fee': 'sd_fee',
+      '선발비': 'dispatch_fee',
+      '통신비': 'comms_fee',
+    };
+    const feeByPeriodCrew = new Map<string, Partial<Record<'agency_fee' | 'kpi' | 'sd_fee' | 'dispatch_fee' | 'comms_fee', number>>>();
+    const agencyCalcDaysByPeriodCrew = new Map<string, number>();
+    for (const l of linesRaw || []) {
+      if (l.amount == null || !l.crew_member_id) continue;
+      const name = feeItemNameById.get(String(l.fee_item_id)) || 'Unknown';
+      const field = FEE_ITEM_TO_ROW_FIELD[name];
+      const key = `${l.period_id}::${l.crew_member_id}`;
+      if (l.days_served != null) agencyCalcDaysByPeriodCrew.set(key, l.days_served);
+      if (!field) continue;
+      const usdAmount = toUsd(Number(l.amount), l.currency, l.period_id, name);
+      if (usdAmount == null) continue;
+      const rec = feeByPeriodCrew.get(key) || {};
+      rec[field] = (rec[field] || 0) + usdAmount;
+      feeByPeriodCrew.set(key, rec);
+    }
+
     // 실비 기록(management_fee_actual_cost_entries)은 amount_usd가 이미 USD로 직접 입력된
     // 값이라 환산 대상이 아니다.
     const actualCostTotalsByPeriod = new Map<string, Record<string, number>>();
@@ -370,10 +483,25 @@ export const managementFeeInvoiceService = {
 
     const { data: payslipsRaw } = payrollPeriodIds.length > 0
       ? await supabase.from('crew_payslips')
-          .select('id, period_id, crew_member_id, total_allowance, crew_members!crew_member_id(name, name_english), ranks:rank_id(name, rank_code)')
+          .select('id, period_id, crew_member_id, embarkation_record_id, rank_grade, days_served, total_allowance, crew_members!crew_member_id(name, name_english, passport_number, nationality, owner_employee_number), ranks:rank_id(name, rank_code)')
           .in('period_id', payrollPeriodIds)
-      : { data: [] as { id: string; period_id: string; crew_member_id: string; total_allowance: number; crew_members: { name: string; name_english: string } | null; ranks: { name: string; rank_code: string } | null }[] };
+      : {
+          data: [] as {
+            id: string; period_id: string; crew_member_id: string; embarkation_record_id: string | null;
+            rank_grade: string | null; days_served: number | null; total_allowance: number;
+            crew_members: { name: string; name_english: string; passport_number: string | null; nationality: string | null; owner_employee_number: string | null } | null;
+            ranks: { name: string; rank_code: string } | null;
+          }[],
+        };
     const payslipIds = (payslipsRaw || []).map(p => p.id);
+
+    // 승선일/하선일/ON·OFF 판정용 — 각 급여명세서가 가리키는 승선기록을 그대로 가져온다(월 범위
+    // 재조회가 아니라 embarkation_record_id로 직접 매칭하므로 1:1 정확히 맞음).
+    const embarkationRecordIds = [...new Set((payslipsRaw || []).map(p => p.embarkation_record_id).filter((v): v is string => !!v))];
+    const { data: embarkRecordsRaw } = embarkationRecordIds.length > 0
+      ? await supabase.from('crew_embarkation_records').select('id, embark_date, disembark_date').in('id', embarkationRecordIds)
+      : { data: [] as { id: string; embark_date: string; disembark_date: string | null }[] };
+    const embarkRecordById = new Map((embarkRecordsRaw || []).map(r => [String(r.id), r]));
 
     const { data: ownerBillingComponentsRaw } = await supabase.from('salary_components').select('name, owner_billing_basis').eq('component_type', 'earning');
     const ownerBillingBasisByComponentName = new Map((ownerBillingComponentsRaw || []).map(c => [c.name as string, (c.owner_billing_basis as 'monthly' | 'on_disembark') || 'monthly']));
@@ -396,6 +524,9 @@ export const managementFeeInvoiceService = {
       ? await supabase.from('crew_payslip_items').select('payslip_id, name, payment_type, amount').in('payslip_id', payslipIds).eq('source', 'template').eq('category', 'earning').in('payment_type', ['immediate', 'deferred_payout'])
       : { data: [] as { payslip_id: string; name: string; payment_type: string; amount: number }[] };
     const ownerBilledSalaryByPayslip = new Map<string, number>();
+    // "급여&수당" 탭의 B/W·O/T·O/A·F/S/A·L/P·S/A·C/C/B 열 — 위 합계와 같은 포함 규칙을 적용해
+    // 선원별·항목명별로도 따로 쌓아둔다(합계는 그대로 ownerBilledSalaryByPayslip에서 가져옴).
+    const salaryItemsByPayslip = new Map<string, Record<string, number>>();
     for (const it of templateEarningItemsRaw || []) {
       const lumpMatch = it.name.match(/^(.+) \(Lump Sum\)$/);
       const isLumpSum = it.payment_type === 'deferred_payout' && !!lumpMatch;
@@ -404,45 +535,144 @@ export const managementFeeInvoiceService = {
       const include = isLumpSum ? basis === 'on_disembark' : basis === 'monthly';
       if (!include) continue;
       ownerBilledSalaryByPayslip.set(it.payslip_id, (ownerBilledSalaryByPayslip.get(it.payslip_id) || 0) + Number(it.amount));
+      const rec = salaryItemsByPayslip.get(it.payslip_id) || {};
+      rec[baseName] = (rec[baseName] || 0) + Number(it.amount);
+      salaryItemsByPayslip.set(it.payslip_id, rec);
     }
 
-    // "선원 급여" 탭(사용자 요청 2026-12-04, 비용상세내역 앞에 추가) — 선박별 급여 총액 1줄이
-    // 아니라 선원별로 내역을 보여줘야 하므로, 합산과 동시에 선원별 행도 같이 쌓아둔다.
+    // "급여&수당" 탭의 "신규" 비고 판정 — 이 선박에서 그 선원의 가장 빠른 embark_date를 찾아,
+    // 이번 달 기록의 embark_date가 그것과 같으면(=그 선박에서 처음 승선) "신규"로 본다.
+    const crewMemberIdsThisMonth = [...new Set((payslipsRaw || []).map(p => p.crew_member_id))];
+    const { data: allEmbarksForShipsRaw } = crewMemberIdsThisMonth.length > 0
+      ? await supabase.from('crew_embarkation_records').select('ship_id, crew_member_id, embark_date').in('ship_id', shipIds).in('crew_member_id', crewMemberIdsThisMonth)
+      : { data: [] as { ship_id: string; crew_member_id: string; embark_date: string }[] };
+    const firstEmbarkByShipCrew = new Map<string, string>();
+    for (const r of allEmbarksForShipsRaw || []) {
+      const key = `${r.ship_id}::${r.crew_member_id}`;
+      const prev = firstEmbarkByShipCrew.get(key);
+      if (!prev || r.embark_date < prev) firstEmbarkByShipCrew.set(key, r.embark_date);
+    }
+
+    // 승진 반영(사용자 확정 2026-12-07) — 그 달 범위에 발령(status='executed')된 승진/강등
+    // 조회. 0건이라도 정상(현재 운영 DB 기준) — 로직은 발생 시를 위해 구현해둔다.
+    const { data: dispatchOrdersRaw } = crewMemberIdsThisMonth.length > 0
+      ? await supabase.from('crew_dispatch_orders')
+          .select('crew_member_id, ship_id, new_rank_id, new_grade, effective_date')
+          .in('crew_member_id', crewMemberIdsThisMonth)
+          .eq('status', 'executed')
+          .gte('effective_date', start)
+          .lte('effective_date', end)
+      : { data: [] as { crew_member_id: string; ship_id: string | null; new_rank_id: string | null; new_grade: string | null; effective_date: string }[] };
+    const dispatchByShipCrew = new Map<string, { new_rank_id: string | null; new_grade: string | null; effective_date: string }>();
+    for (const d of dispatchOrdersRaw || []) {
+      if (!d.ship_id) continue;
+      dispatchByShipCrew.set(`${d.ship_id}::${d.crew_member_id}`, d);
+    }
+    const dispatchNewRankIds = [...new Set((dispatchOrdersRaw || []).map(d => d.new_rank_id).filter((v): v is string => !!v))];
+    const { data: dispatchRanksRaw } = dispatchNewRankIds.length > 0
+      ? await supabase.from('ranks').select('id, name, rank_code').in('id', dispatchNewRankIds)
+      : { data: [] as { id: string; name: string; rank_code: string }[] };
+    const rankById = new Map((dispatchRanksRaw || []).map(r => [String(r.id), r]));
+
+    // "급여&수당" 탭 — 선박별 급여 총액 1줄이 아니라 선원(승선기록)별로 내역을 보여줘야 하므로,
+    // 합산과 동시에 선원별 상세 행도 같이 쌓아둔다(승진 발령이 있으면 2행으로 분리됨).
     const payrollByShip = new Map<string, { gross: number; reemployment: number; crewCount: number }>();
-    const payrollCrewRowsByShip = new Map<string, { crew_member_id: string; crew_name: string; rank_name: string; gross: number; reemployment: number }[]>();
+    const crewSalaryRowsByShip = new Map<string, ManagementFeeInvoiceCrewSalaryRow[]>();
     for (const [shipId, periodId] of payrollPeriodByShip) {
       const shipPayslips = (payslipsRaw || []).filter(p => p.period_id === periodId);
+      const shipMeta = ships.find(s => s.id === shipId);
+      const mgmtFeePeriodId = periodByShip.get(shipId) || null;
       let gross = 0;
       let reemployment = 0;
-      const crewRows: { crew_member_id: string; crew_name: string; rank_name: string; gross: number; reemployment: number }[] = [];
+      const rows: ManagementFeeInvoiceCrewSalaryRow[] = [];
       for (const p of shipPayslips) {
         const rowGross = (ownerBilledSalaryByPayslip.get(p.id) || 0) + Number(p.total_allowance) - (obpByPayslip.get(p.id) || 0) - (fksuByPayslip.get(p.id) || 0);
         const rowReemployment = reemploymentByPayslip.get(p.id) || 0;
         gross += rowGross;
         reemployment += rowReemployment;
-        const crew = p.crew_members as { name: string; name_english: string } | null;
+
+        const crew = p.crew_members as { name: string; name_english: string; passport_number: string | null; nationality: string | null; owner_employee_number: string | null } | null;
         const rank = p.ranks as { name: string; rank_code: string } | null;
-        crewRows.push({
+        const embarkRecord = p.embarkation_record_id ? embarkRecordById.get(p.embarkation_record_id) : null;
+        const embarkInMonth = !!embarkRecord && embarkRecord.embark_date >= start && embarkRecord.embark_date <= end;
+        const disembarkInMonth = !!embarkRecord?.disembark_date && embarkRecord.disembark_date >= start && embarkRecord.disembark_date <= end;
+        const feeKey = mgmtFeePeriodId ? `${mgmtFeePeriodId}::${p.crew_member_id}` : '';
+        const feeRec = feeKey ? (feeByPeriodCrew.get(feeKey) || {}) : {};
+        const salaryRec = salaryItemsByPayslip.get(p.id) || {};
+        const isFirstEver = !!embarkRecord && firstEmbarkByShipCrew.get(`${shipId}::${p.crew_member_id}`) === embarkRecord.embark_date;
+
+        const baseRow: ManagementFeeInvoiceCrewSalaryRow = {
           crew_member_id: p.crew_member_id,
+          ship_name: shipMeta?.name || '',
+          owner_employee_number: crew?.owner_employee_number || '',
+          passport_number: crew?.passport_number || '',
+          rank_label: rank ? `${rank.rank_code}${p.rank_grade ? `(${p.rank_grade})` : ''}` : '',
           crew_name: crew?.name || crew?.name_english || '',
-          rank_name: rank ? `${rank.rank_code} (${rank.name})` : '',
-          gross: rowGross,
+          embark_date: embarkInMonth ? embarkRecord!.embark_date : '',
+          disembark_date: disembarkInMonth ? embarkRecord!.disembark_date! : '',
+          on_off_flag: disembarkInMonth ? 'OFF' : embarkInMonth ? 'ON' : '',
+          salary_days: p.days_served || 0,
+          agency_calc_days: feeKey ? (agencyCalcDaysByPeriodCrew.get(feeKey) || 0) : 0,
+          bw: salaryRec['BW'] || 0,
+          ot: salaryRec['OT'] || 0,
+          oa: salaryRec['OA'] || 0,
+          fsa: salaryRec['FSA'] || 0,
+          lp: salaryRec['LP'] || 0,
+          sa: salaryRec['SA'] || 0,
+          ccb: salaryRec['CCB'] || 0,
+          fksu: fksuByPayslip.get(p.id) || 0,
+          total_wage: rowGross,
+          obp: obpByPayslip.get(p.id) || 0,
           reemployment: rowReemployment,
-        });
+          agency_fee: feeRec.agency_fee || 0,
+          kpi: feeRec.kpi || 0,
+          sd_fee: feeRec.sd_fee || 0,
+          dispatch_fee: feeRec.dispatch_fee || 0,
+          comms_fee: feeRec.comms_fee || 0,
+          remark: isFirstEver ? '신규' : '',
+          fleet_group: shipMeta?.fleet_group || '',
+          nationality: crew?.nationality || '',
+          sick_pay: 0,
+        };
+
+        const dispatch = dispatchByShipCrew.get(`${shipId}::${p.crew_member_id}`);
+        rows.push(...(dispatch ? splitRowForPromotion(baseRow, dispatch, rankById, start, end) : [baseRow]));
       }
       payrollByShip.set(shipId, { gross, reemployment, crewCount: shipPayslips.length });
-      payrollCrewRowsByShip.set(shipId, crewRows);
+      crewSalaryRowsByShip.set(shipId, rows);
     }
 
     // 상병수당 — 선박별로 그 달 상병 케이스를 조회해 합산(USD 아닌 경우도 있을 수 있으나 sick
-    // pay 레코드는 currency 필드가 있고 대부분 USD로 운영되므로 여기서는 USD로 취급). "선원
-    // 급여" 탭에서 선원별로 보여줘야 하므로 합산 전 선원별 행도 같이 보관한다.
+    // pay 레코드는 currency 필드가 있고 대부분 USD로 운영되므로 여기서는 USD로 취급). "급여&수당"
+    // 탭에서 선원별로 보여줘야 하므로, 이미 쌓아둔 선원별 상세 행 중 같은 crew_member_id의
+    // 가장 마지막 행(승진 분리 시 재승선행)에 더해 넣는다 — 급여 자체가 없는 선원(상병만 있는
+    // 선원)은 새 행을 만든다.
     const sickPayByShip = new Map<string, number>();
-    const sickPayCrewRowsByShip = new Map<string, { crew_member_id: string; crew_name: string; rank_name: string; amount: number }[]>();
     await Promise.all(shipIds.map(async shipId => {
       const rows = await sickPayService.getSickPayForShipMonth(shipId, yearMonth);
       sickPayByShip.set(shipId, rows.reduce((s, r) => s + r.this_month_amount, 0));
-      sickPayCrewRowsByShip.set(shipId, rows.map(r => ({ crew_member_id: r.crew_member_id, crew_name: r.crew_name, rank_name: r.rank_code, amount: r.this_month_amount })));
+      const shipMeta = ships.find(s => s.id === shipId);
+      const shipRows = crewSalaryRowsByShip.get(shipId) || [];
+      for (const r of rows) {
+        let lastIdx = -1;
+        for (let i = shipRows.length - 1; i >= 0; i--) {
+          if (shipRows[i].crew_member_id === r.crew_member_id) { lastIdx = i; break; }
+        }
+        if (lastIdx >= 0) {
+          shipRows[lastIdx].sick_pay += r.this_month_amount;
+        } else {
+          shipRows.push({
+            crew_member_id: r.crew_member_id, ship_name: shipMeta?.name || '',
+            owner_employee_number: '', passport_number: '', rank_label: r.rank_code || '',
+            crew_name: r.crew_name, embark_date: '', disembark_date: '', on_off_flag: '',
+            salary_days: 0, agency_calc_days: 0, bw: 0, ot: 0, oa: 0, fsa: 0, lp: 0, sa: 0, ccb: 0, fksu: 0,
+            total_wage: 0, obp: 0, reemployment: 0, agency_fee: 0, kpi: 0, sd_fee: 0, dispatch_fee: 0, comms_fee: 0,
+            remark: '', fleet_group: shipMeta?.fleet_group || '', nationality: '',
+            sick_pay: r.this_month_amount,
+          });
+        }
+      }
+      crewSalaryRowsByShip.set(shipId, shipRows);
     }));
 
     const resultShips: ManagementFeeInvoiceShipData[] = [];
@@ -467,28 +697,6 @@ export const managementFeeInvoiceService = {
 
       if (!periodId) missingCalc.push({ ship_id: ship.id, ship_name: ship.name });
 
-      // 선원별 행 — 급여(+재고용수당)와 상병수당을 crew_member_id로 합친다(둘 중 한쪽에만
-      // 있는 선원도 있을 수 있음 — 예: 급여 계산 전에 상병이 먼저 등록된 경우).
-      const crewRowMap = new Map<string, ManagementFeeInvoiceCrewSalaryRow>();
-      for (const r of payrollCrewRowsByShip.get(ship.id) || []) {
-        crewRowMap.set(r.crew_member_id, {
-          crew_member_id: r.crew_member_id, crew_name: r.crew_name, rank_name: r.rank_name,
-          gross: r.gross, sick_pay: 0, reemployment: r.reemployment, total: r.gross + r.reemployment,
-        });
-      }
-      for (const r of sickPayCrewRowsByShip.get(ship.id) || []) {
-        const existing = crewRowMap.get(r.crew_member_id);
-        if (existing) {
-          existing.sick_pay += r.amount;
-          existing.total += r.amount;
-        } else {
-          crewRowMap.set(r.crew_member_id, {
-            crew_member_id: r.crew_member_id, crew_name: r.crew_name, rank_name: r.rank_name,
-            gross: 0, sick_pay: r.amount, reemployment: 0, total: r.amount,
-          });
-        }
-      }
-
       resultShips.push({
         ship_id: ship.id,
         ship_name: ship.name,
@@ -497,7 +705,7 @@ export const managementFeeInvoiceService = {
         payroll_gross_minus_obp: payroll.gross,
         sick_pay_total: sickPay,
         reemployment_allowance_total: payroll.reemployment,
-        crew_salary_rows: [...crewRowMap.values()],
+        crew_salary_rows: crewSalaryRowsByShip.get(ship.id) || [],
         fee_item_totals: feeTotals,
         actual_cost_totals: actualCostTotals,
         usd_total: usdTotal,
