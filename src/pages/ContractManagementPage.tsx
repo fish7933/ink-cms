@@ -173,33 +173,35 @@ export default function ContractManagementPage() {
     setFormView({ record: c });
   };
 
-  // 다른 화면(수당 관리 등)에서 ?contractId=로 특정 계약 편집 화면을 바로 열어주기 위한 딥링크.
-  useEffect(() => {
-    const contractId = searchParams.get('contractId');
-    if (!contractId || contracts.length === 0) return;
-    const target = contracts.find(c => c.id === contractId);
-    if (target) openForm(target);
-    setSearchParams(prev => { prev.delete('contractId'); return prev; }, { replace: true });
-  }, [contracts, searchParams]);
-
-  // 선원 카드(CrewDetailPanel)의 "계약" 탭에서 ?crew=<crewId>로 넘어올 때 — 전체 선원 중에서
-  // 다시 찾지 않도록 목록을 그 선원으로 필터링하고, ?contractId=가 같이 없으면(= 기존 계약을
-  // 여는 게 아니라 새로 작성하러 온 경우) 새 계약 폼의 선원을 미리 채운다(사용자 요청 2026-12-04).
+  // 다른 화면(수당 관리 등)의 ?contractId=(기존 계약 상세/수정) 딥링크와, 선원 카드
+  // (CrewDetailPanel)의 "계약" 탭 ?crew=<crewId>(선원 미리 채움, 사용자 요청 2026-12-04) 딥링크.
+  // 하나로 합쳐서 처리한다 — 예전엔 둘을 별개의 useEffect로 뒀는데, 각자 기다리는 데이터
+  // (contracts/crewOptions)의 로딩 완료 순서가 들쭉날쭉해서 "자세히/수정"(crew+contractId가
+  // 같이 옴)을 눌렀을 때 crew 효과가 나중에 실행되며 contractId 효과가 이미 열어둔 계약 상세를
+  // 빈 새-계약 폼으로 덮어써버리는 경쟁 상태가 있었다(2026-12-08 — "탭은 뜨는데 내용이 없음" 버그).
   useEffect(() => {
     const crewId = searchParams.get('crew');
-    if (!crewId || crewOptions.length === 0) return;
-    const crew = crewOptions.find(c => c.id === crewId);
-    if (crew) {
-      setSearchTerm(crew.name);
-      if (!searchParams.get('contractId')) {
-        setForm(prev => ({ ...prev, crew_member_id: crewId }));
-        setContractAllowances([]);
-        setRenewContext(null);
-        setFormView({ record: undefined });
-      }
+    const contractId = searchParams.get('contractId');
+    if (!crewId && !contractId) return;
+    // 필요한 데이터가 아직 안 로드됐으면 이번 렌더는 넘기고, 로드 완료 후 재실행을 기다린다.
+    if (contractId && contracts.length === 0) return;
+    if (crewId && crewOptions.length === 0) return;
+
+    const crew = crewId ? crewOptions.find(c => c.id === crewId) : undefined;
+    if (crew) setSearchTerm(crew.name);
+
+    if (contractId) {
+      const target = contracts.find(c => c.id === contractId);
+      if (target) openForm(target);
+    } else if (crew) {
+      setForm(prev => ({ ...prev, crew_member_id: crew.id }));
+      setContractAllowances([]);
+      setRenewContext(null);
+      setFormView({ record: undefined });
     }
-    setSearchParams(prev => { prev.delete('crew'); return prev; }, { replace: true });
-  }, [crewOptions, searchParams]);
+
+    setSearchParams(prev => { prev.delete('crew'); prev.delete('contractId'); return prev; }, { replace: true });
+  }, [contracts, crewOptions, searchParams]);
 
   // 만료된(또는 만료 예정인) 계약을 갱신 — 이전 계약 정보를 이어받아 새 계약 기간만 다시 입력받는다.
   const openRenewForm = (chain: ContractChain) => {
