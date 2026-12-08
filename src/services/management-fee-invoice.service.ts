@@ -345,11 +345,24 @@ export const managementFeeInvoiceService = {
     const { start, end } = monthRange(yearMonth);
     const { data: crewRecordsRaw } = await supabase
       .from('crew_embarkation_records')
-      .select('ship_id')
+      .select('ship_id, crew_member_id')
       .in('ship_id', allOwnerShipIds)
       .lte('embark_date', end)
       .or(`disembark_date.is.null,disembark_date.gte.${start}`);
-    const shipIdsWithCrew = new Set((crewRecordsRaw || []).map(r => String(r.ship_id)));
+    // 선원을 삭제(soft-delete)해도 그 선원의 승선기록(disembark_date=null)은 그대로 남아있어,
+    // 그 선원이 삭제된 뒤에도 해당 선박이 "이번 달 승선 선원 있음"으로 계속 잡혀 영구히
+    // "계산 필요" 경고가 뜨는 버그가 있었다(2026-12-08, E CHEMIST에서 발견) — 삭제된 선원의
+    // 승선기록은 이 판정에서 제외한다.
+    const crewMemberIdsThisMonthRange = [...new Set((crewRecordsRaw || []).map(r => String(r.crew_member_id)))];
+    const { data: deletedCrewRaw } = crewMemberIdsThisMonthRange.length > 0
+      ? await supabase.from('crew_members').select('id').in('id', crewMemberIdsThisMonthRange).not('deleted_at', 'is', null)
+      : { data: [] as { id: string }[] };
+    const deletedCrewIds = new Set((deletedCrewRaw || []).map(r => String(r.id)));
+    const shipIdsWithCrew = new Set(
+      (crewRecordsRaw || [])
+        .filter(r => !deletedCrewIds.has(String(r.crew_member_id)))
+        .map(r => String(r.ship_id)),
+    );
     const ships = allOwnerShips.filter(s => periodByShip.has(s.id) || shipIdsWithCrew.has(s.id));
     if (ships.length === 0) {
       return { owner_id: ownerId, owner_name: owner.name, year_month: yearMonth, krw_rate_to_usd: krwRate, ships: [], ships_missing_calc: [], grand_total_usd: 0, grand_total_krw: 0 };
