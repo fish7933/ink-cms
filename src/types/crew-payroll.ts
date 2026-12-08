@@ -117,7 +117,11 @@ export interface CrewPayrollLedgerData {
   fleet_name?: string;
   template_name?: string; // 이 선박에 적용된 급여 템플릿명
   template_matrix?: TemplateMatrix; // 그 템플릿의 직급/등급별 급여 항목 전체 내용
-  allowance_columns: string[];
+  // 급여표(BW/OT/OA/LP 등)와 계약별 수당(재고용수당 등)은 발생 근거가 다르므로(급여표 vs
+  // 개별 계약) 급여대장에서도 상병수당처럼 별도 그룹으로 보여준다 — 하나로 뭉친
+  // allowance_columns는 더 이상 쓰지 않음(2026-12-08, 사용자 요청).
+  template_columns: string[];
+  contract_allowance_columns: string[];
   deduction_columns: string[];
   rows: CrewPayrollLedgerRow[];
 }
@@ -208,7 +212,8 @@ export interface CrewPayrollBillingShipSection {
   template_name?: string; // 이 선박에 적용된 급여 템플릿명
   template_matrix?: TemplateMatrix;
   period_year_month: string;
-  allowance_columns: string[];
+  template_columns: string[];
+  contract_allowance_columns: string[];
   deduction_columns: string[];
   rows: CrewPayrollLedgerRow[];
   subtotal_net: number;

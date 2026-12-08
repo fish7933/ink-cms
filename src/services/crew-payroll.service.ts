@@ -1105,17 +1105,22 @@ export const crewPayrollService = {
     // 뭉치지 않고, 계약 수당과 동일하게 항목별로 나열한다(items는 display_order로 정렬되어
     // 있어 급여 구성항목이 계약 수당보다 항상 앞선 열에 온다).
     const payslips: CrewPayslipWithDetails[] = await this.getPayslipsForPeriod(periodId);
-    const allowanceColumns: string[] = [];
+    const templateColumns: string[] = [];
+    const contractAllowanceColumns: string[] = [];
     const deductionColumns: string[] = [];
     // 후불성 항목은 부분월에 "정상 어닝"(예: BW) + "공제 X (Deferred)" 쌍으로 나타나
     // Total Earnings/Deductions 양쪽에 그 관계가 투명하게 보이게 한다(net_amount에는 서로
     // 상쇄돼 영향 없음). 내부 추적 전용인 "X (Accrued)"(deferred_accrual)와 하선월 일괄지급
     // Lump Sum(deferred_payout, 누적 적립액과 같은 값)은 급여대장 열에서 뺀다(net_amount
     // 계산에는 그대로 포함되어 있음, 개인 급여명세서에서만 확인 가능).
+    // earning 항목은 발생 근거(급여표 vs 계약)로 나눠 별도 열 그룹으로 보여준다(2026-12-08).
     for (const p of payslips) {
       for (const item of p.items) {
         if (item.payment_type === 'deferred_payout' || item.payment_type === 'deferred_accrual') continue;
-        if (item.category === 'earning' && !allowanceColumns.includes(item.name)) allowanceColumns.push(item.name);
+        if (item.category === 'earning') {
+          if (item.source === 'contract') { if (!contractAllowanceColumns.includes(item.name)) contractAllowanceColumns.push(item.name); }
+          else if (!templateColumns.includes(item.name)) templateColumns.push(item.name);
+        }
         if (item.category === 'deduction' && !deductionColumns.includes(item.name)) deductionColumns.push(item.name);
       }
     }
@@ -1154,7 +1159,8 @@ export const crewPayrollService = {
       fleet_name: fleet?.name,
       template_name: template?.name,
       template_matrix: templateMatrix,
-      allowance_columns: allowanceColumns,
+      template_columns: templateColumns,
+      contract_allowance_columns: contractAllowanceColumns,
       deduction_columns: deductionColumns,
       rows,
     };

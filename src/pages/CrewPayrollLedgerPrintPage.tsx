@@ -45,7 +45,7 @@ export default function CrewPayrollLedgerPrintPage() {
   if (unauthorized) return <div style={{ padding: 40, fontSize: 14, color: '#666' }}>Login required.</div>;
   if (!ledger) return <div style={{ padding: 40, fontSize: 14, color: '#666' }}>Payroll ledger not found.</div>;
 
-  const { period, ship_name, owner_name, fleet_name, template_name, allowance_columns, deduction_columns, rows } = ledger;
+  const { period, ship_name, owner_name, fleet_name, template_name, template_columns, contract_allowance_columns, deduction_columns, rows } = ledger;
   const totalGross = rows.reduce((s, r) => s + r.gross_amount, 0);
   const totalDeduction = rows.reduce((s, r) => s + r.total_deduction, 0);
   const totalNet = rows.reduce((s, r) => s + r.net_amount, 0);
@@ -69,8 +69,10 @@ export default function CrewPayrollLedgerPrintPage() {
         table.ledger td.amount { text-align: right; font-variant-numeric: tabular-nums; }
         table.ledger td.name { text-align: center; }
         table.ledger tr.total td { font-weight: 600; background: #f7f7f7; border-top: 2px solid #888; }
-        table.ledger th.group-earnings { background: #eaf1fb; color: #1d4ed8; font-weight: 600; }
+        table.ledger th.group-earnings { background: #f5f5f5; color: #333; font-weight: 600; }
+        table.ledger th.group-allowance { background: #eaf1fb; color: #1d4ed8; font-weight: 600; }
         table.ledger th.group-deductions { background: #fdeaea; color: #b91c1c; font-weight: 600; }
+        table.ledger td.allowance { color: #1d4ed8; }
         table.ledger .section-divider { border-left: 1px solid #ccc; }
         .payslip-page { page-break-before: always; padding-top: 16px; max-width: 760px; margin: 0 auto; }
       `}</style>
@@ -100,12 +102,14 @@ export default function CrewPayrollLedgerPrintPage() {
             <th rowSpan={2}>Name</th>
             <th rowSpan={2}>Pay Period</th>
             <th rowSpan={2}>Days</th>
-            <th colSpan={allowance_columns.length + 1} className="group-earnings section-divider">Earnings</th>
+            {template_columns.length > 0 && <th colSpan={template_columns.length} className="group-earnings section-divider">Earnings</th>}
+            <th colSpan={contract_allowance_columns.length + 1} className={`group-allowance ${template_columns.length > 0 ? '' : 'section-divider'}`}>Allowance</th>
             <th colSpan={deduction_columns.length + 1} className="group-deductions section-divider">Deductions</th>
             <th rowSpan={2} className="section-divider">Net Pay</th>
           </tr>
           <tr>
-            {allowance_columns.map((name, i) => <th key={name} className={i === 0 ? 'section-divider' : ''}>{name}</th>)}
+            {template_columns.map((name, i) => <th key={name} className={i === 0 ? 'section-divider' : ''}>{name}</th>)}
+            {contract_allowance_columns.map((name, i) => <th key={name} className={i === 0 && template_columns.length === 0 ? 'section-divider' : ''}>{name}</th>)}
             <th>GROSS</th>
             {deduction_columns.map((name, i) => <th key={name} className={i === 0 ? 'section-divider' : ''}>{name}</th>)}
             <th>DEDUCT</th>
@@ -119,7 +123,8 @@ export default function CrewPayrollLedgerPrintPage() {
               <td className="name">{r.crew_name}</td>
               <td className="name">{fmtMD(r.period_start_date)}~{fmtMD(r.period_end_date)}</td>
               <td className="name">{r.days_served}/{r.days_in_month}</td>
-              {allowance_columns.map((name, i) => <td key={name} className={`amount ${i === 0 ? 'section-divider' : ''}`}>{fmt(r.allowance_by_name[name] || 0)}</td>)}
+              {template_columns.map((name, i) => <td key={name} className={`amount ${i === 0 ? 'section-divider' : ''}`}>{fmt(r.allowance_by_name[name] || 0)}</td>)}
+              {contract_allowance_columns.map((name, i) => <td key={name} className={`amount allowance ${i === 0 && template_columns.length === 0 ? 'section-divider' : ''}`}>{fmt(r.allowance_by_name[name] || 0)}</td>)}
               <td className="amount">{fmt(r.gross_amount)}</td>
               {deduction_columns.map((name, i) => <td key={name} className={`amount ${i === 0 ? 'section-divider' : ''}`} style={{ color: '#a33' }}>{fmt(r.deduction_by_name[name] || 0)}</td>)}
               <td className="amount" style={{ color: '#a33' }}>{fmt(r.total_deduction)}</td>
@@ -128,7 +133,8 @@ export default function CrewPayrollLedgerPrintPage() {
           ))}
           <tr className="total">
             <td colSpan={5} className="name">Total ({rows.length} crew)</td>
-            {allowance_columns.map((name, i) => <td key={name} className={`amount ${i === 0 ? 'section-divider' : ''}`}>{fmt(totalByAllowance(name))}</td>)}
+            {template_columns.map((name, i) => <td key={name} className={`amount ${i === 0 ? 'section-divider' : ''}`}>{fmt(totalByAllowance(name))}</td>)}
+            {contract_allowance_columns.map((name, i) => <td key={name} className={`amount allowance ${i === 0 && template_columns.length === 0 ? 'section-divider' : ''}`}>{fmt(totalByAllowance(name))}</td>)}
             <td className="amount">{fmt(totalGross)}</td>
             {deduction_columns.map((name, i) => <td key={name} className={`amount ${i === 0 ? 'section-divider' : ''}`} style={{ color: '#a33' }}>{fmt(totalByDeduction(name))}</td>)}
             <td className="amount" style={{ color: '#a33' }}>{fmt(totalDeduction)}</td>

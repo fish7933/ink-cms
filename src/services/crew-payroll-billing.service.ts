@@ -83,7 +83,8 @@ export const crewPayrollBillingService = {
       const shipPayslips = payslipsByPeriod.get(periodId) || [];
       if (shipPayslips.length === 0) continue;
 
-      const allowanceColumns: string[] = [];
+      const templateColumns: string[] = [];
+      const contractAllowanceColumns: string[] = [];
       const deductionColumns: string[] = [];
       const rows: CrewPayrollLedgerRow[] = shipPayslips.map(p => {
         const crew = p.crew_members as { name?: string; name_english?: string } | null;
@@ -98,7 +99,10 @@ export const crewPayrollBillingService = {
           if (item.payment_type === 'deferred_payout' || item.payment_type === 'deferred_accrual') continue;
           if (item.category === 'earning') {
             allowanceByName[item.name] = (allowanceByName[item.name] || 0) + item.amount;
-            if (!allowanceColumns.includes(item.name)) allowanceColumns.push(item.name);
+            // 급여표(template) 항목과 계약별 수당(contract)은 발생 근거가 달라 별도 열
+            // 그룹으로 보여준다(상병수당과 동일한 취급, 2026-12-08 사용자 요청).
+            if (item.source === 'contract') { if (!contractAllowanceColumns.includes(item.name)) contractAllowanceColumns.push(item.name); }
+            else if (!templateColumns.includes(item.name)) templateColumns.push(item.name);
           }
           if (item.category === 'deduction') {
             deductionByName[item.name] = (deductionByName[item.name] || 0) + item.amount;
@@ -132,7 +136,8 @@ export const crewPayrollBillingService = {
         template_name: templateMap[ship.id]?.name,
         template_matrix: templateMap[ship.id] ? matrixByTemplateId.get(templateMap[ship.id]!.id) : undefined,
         period_year_month: yearMonth,
-        allowance_columns: allowanceColumns,
+        template_columns: templateColumns,
+        contract_allowance_columns: contractAllowanceColumns,
         deduction_columns: deductionColumns,
         rows,
         subtotal_net: rows.reduce((s, r) => s + r.net_amount, 0),
