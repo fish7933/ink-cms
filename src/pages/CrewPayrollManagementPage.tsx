@@ -402,6 +402,9 @@ export default function CrewPayrollManagementPage() {
   for (const p of payslips) {
     for (const item of p.items) {
       if (item.payment_type === 'deferred_payout' || item.payment_type === 'deferred_accrual') continue;
+      // payment_method='owner_billed'인 계약 수당은 이 급여대장이 아니라 관리비 청구서 쪽
+      // 항목이라(상병수당과 동일한 취급) 열 목록에도 올리지 않는다.
+      if (item.category === 'earning' && item.source === 'contract' && item.payment_method === 'owner_billed') continue;
       if (item.category === 'earning') {
         if (item.source === 'contract') { if (!contractAllowanceOrder.includes(item.name)) contractAllowanceOrder.push(item.name); }
         else if (!templateAllowanceOrder.includes(item.name)) templateAllowanceOrder.push(item.name);
@@ -409,7 +412,6 @@ export default function CrewPayrollManagementPage() {
       if (item.category === 'deduction' && !deductionOrder.includes(item.name)) deductionOrder.push(item.name);
     }
   }
-  const allowanceOrder = [...templateAllowanceOrder, ...contractAllowanceOrder];
   const findItem = (p: CrewPayslipWithDetails, name: string, deduction: boolean) =>
     p.items.find(i => (deduction ? i.category === 'deduction' : i.category === 'earning') && i.name === name);
   // 아직 저장하지 않은 draft 입력값이 있으면 그 값을, 없으면 저장된 금액을 쓴다 — 항목 셀뿐
@@ -424,11 +426,15 @@ export default function CrewPayrollManagementPage() {
     return item ? effectiveAmount(item) : 0;
   };
   const sumColumn = (f: (p: CrewPayslipWithDetails) => number) => payslips.reduce((sum, p) => sum + f(p), 0);
+  // GROSS는 급여표(template) 항목의 합만을 뜻한다 — 계약별 수당(contract)은 급여표에 없는
+  // 개념이라 상병수당처럼 급여(Gross)와는 별도로 다뤄야 한다(사용자 요청 2026-12-08). Net Pay는
+  // 실제 지급액이라 전과 동일하게 base+allowance-deduction 그대로 계산한다(allowance도 실제로
+  // 지급되는 돈이므로 Net 계산에서는 빠지지 않음 — 표시(그룹 라벨)만 분리하는 것).
   const computeRowTotals = (p: CrewPayslipWithDetails) => {
     const base = p.items.filter(i => i.source === 'template' && i.category === 'earning' && i.payment_type !== 'deferred_accrual' && i.payment_type !== 'deferred_payout').reduce((s, i) => s + effectiveAmount(i), 0);
     const allowance = p.items.filter(i => i.category === 'earning' && i.source === 'contract' && i.payment_method !== 'owner_billed').reduce((s, i) => s + effectiveAmount(i), 0);
     const deduction = p.items.filter(i => i.category === 'deduction').reduce((s, i) => s + effectiveAmount(i), 0);
-    return { gross: base + allowance, deduction, net: base + allowance - deduction };
+    return { gross: base, allowance, deduction, net: base + allowance - deduction };
   };
 
   // 항목/합계 셀에 마우스를 올리면 어떻게 그 금액이 나왔는지 보여주는 네이티브 title 툴팁 —
@@ -443,12 +449,14 @@ export default function CrewPayrollManagementPage() {
     return text;
   };
   const buildGrossTitle = (p: CrewPayslipWithDetails) => {
-    const items = p.items.filter(i =>
-      (i.source === 'template' && i.category === 'earning' && i.payment_type !== 'deferred_accrual' && i.payment_type !== 'deferred_payout') ||
-      (i.category === 'earning' && i.source === 'contract' && i.payment_method !== 'owner_billed')
-    );
+    const items = p.items.filter(i => i.source === 'template' && i.category === 'earning' && i.payment_type !== 'deferred_accrual' && i.payment_type !== 'deferred_payout');
     const lines = items.map(i => `${i.name}: ${fmt(effectiveAmount(i))}`);
     return [...lines, `= GROSS ${fmt(computeRowTotals(p).gross)}`].join('\n');
+  };
+  const buildAllowanceTitle = (p: CrewPayslipWithDetails) => {
+    const items = p.items.filter(i => i.category === 'earning' && i.source === 'contract' && i.payment_method !== 'owner_billed');
+    const lines = items.map(i => `${i.name}: ${fmt(effectiveAmount(i))}`);
+    return [...lines, `= Total Allowance ${fmt(computeRowTotals(p).allowance)}`].join('\n');
   };
   const buildDeductTitle = (p: CrewPayslipWithDetails) => {
     const items = p.items.filter(i => i.category === 'deduction');
@@ -457,7 +465,7 @@ export default function CrewPayrollManagementPage() {
   };
   const buildNetTitle = (p: CrewPayslipWithDetails) => {
     const t = computeRowTotals(p);
-    return `${fmt(t.gross)} (GROSS) − ${fmt(t.deduction)} (DEDUCT) = ${fmt(t.net)} (Net Pay)`;
+    return `${fmt(t.gross)} (GROSS) + ${fmt(t.allowance)} (Allowance) − ${fmt(t.deduction)} (DEDUCT) = ${fmt(t.net)} (Net Pay)`;
   };
 
   // 인라인 편집 가능한 금액 셀 — draft 상태에서만 클릭해 고칠 수 있고, 편집 중에도 Total
@@ -505,6 +513,7 @@ export default function CrewPayrollManagementPage() {
     );
   };
   const totalGross = payslips.reduce((sum, p) => sum + computeRowTotals(p).gross, 0);
+  const totalAllowance = payslips.reduce((sum, p) => sum + computeRowTotals(p).allowance, 0);
   const totalDeduction = payslips.reduce((sum, p) => sum + computeRowTotals(p).deduction, 0);
   const totalNet = payslips.reduce((sum, p) => sum + computeRowTotals(p).net, 0);
 
@@ -697,10 +706,8 @@ export default function CrewPayrollManagementPage() {
                 <th rowSpan={2} className="text-left p-2 font-medium text-gray-600">Name</th>
                 <th rowSpan={2} className="text-center p-2 font-medium text-gray-600">Pay Period</th>
                 <th rowSpan={2} className="text-center p-2 font-medium text-gray-600">Days</th>
-                {templateAllowanceOrder.length > 0 && (
-                  <th colSpan={templateAllowanceOrder.length} className="text-center py-1 text-[10px] font-semibold text-gray-600 bg-gray-100 border-l">Earnings</th>
-                )}
-                <th colSpan={contractAllowanceOrder.length + 1} className={`text-center py-1 text-[10px] font-semibold text-blue-700 bg-blue-50/60 ${templateAllowanceOrder.length === 0 ? 'border-l' : ''}`}>Allowance</th>
+                <th colSpan={templateAllowanceOrder.length + 1} className="text-center py-1 text-[10px] font-semibold text-gray-600 bg-gray-100 border-l">Earnings</th>
+                <th colSpan={contractAllowanceOrder.length + 1} className="text-center py-1 text-[10px] font-semibold text-blue-700 bg-blue-50/60 border-l">Allowance</th>
                 <th colSpan={deductionOrder.length + 1} className="text-center py-1 text-[10px] font-semibold text-red-600 bg-red-50/60 border-l">Deductions</th>
                 <th rowSpan={2} className="text-right p-2 font-medium text-gray-600 bg-green-50/60 border-l">Net Pay</th>
                 <th rowSpan={2} className="text-right p-2 font-medium text-gray-600 w-36">Actions</th>
@@ -709,10 +716,11 @@ export default function CrewPayrollManagementPage() {
                 {templateAllowanceOrder.map((name, i) => (
                   <th key={name} className={`text-right p-2 font-medium text-gray-600 ${i === 0 ? 'border-l' : ''}`}>{name}</th>
                 ))}
+                <th className={`text-right p-2 font-medium text-gray-600 bg-gray-100 ${templateAllowanceOrder.length === 0 ? 'border-l' : ''}`}>GROSS</th>
                 {contractAllowanceOrder.map((name, i) => (
-                  <th key={name} className={`text-right p-2 font-medium text-blue-700 ${i === 0 && templateAllowanceOrder.length === 0 ? 'border-l' : ''}`}>{name}</th>
+                  <th key={name} className={`text-right p-2 font-medium text-blue-700 ${i === 0 ? 'border-l' : ''}`}>{name}</th>
                 ))}
-                <th className="text-right p-2 font-medium text-gray-600 bg-blue-50/60">GROSS</th>
+                <th className="text-right p-2 font-medium text-blue-700 bg-blue-50/60">Total Allowance</th>
                 {deductionOrder.map((name, i) => <th key={name} className={`text-right p-2 font-medium text-red-500 ${i === 0 ? 'border-l' : ''}`}>{name}</th>)}
                 <th className="text-right p-2 font-medium text-red-600 bg-red-50/60">DEDUCT</th>
               </tr>
@@ -736,8 +744,10 @@ export default function CrewPayrollManagementPage() {
                     {fmtMD(p.period_start_date)}~{fmtMD(p.period_end_date)}
                   </td>
                   <td className="py-1 px-2 text-center text-gray-500">{p.days_served}/{p.days_in_month}</td>
-                  {allowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
-                  <td className="py-1 px-2 text-right font-mono font-semibold bg-blue-50/60" title={buildGrossTitle(p)}>{fmt(rowTotals.gross)}</td>
+                  {templateAllowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
+                  <td className="py-1 px-2 text-right font-mono font-semibold bg-gray-100" title={buildGrossTitle(p)}>{fmt(rowTotals.gross)}</td>
+                  {contractAllowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
+                  <td className="py-1 px-2 text-right font-mono font-semibold text-blue-700 bg-blue-50/60" title={buildAllowanceTitle(p)}>{fmt(rowTotals.allowance)}</td>
                   {deductionOrder.map((name, i) => renderAmountCell(p, name, true, i === 0))}
                   <td className="py-1 px-2 text-right font-mono font-semibold text-red-600 bg-red-50/60" title={buildDeductTitle(p)}>{fmt(rowTotals.deduction)}</td>
                   <td className="py-1 px-2 text-right font-mono font-bold bg-green-50/60 border-l" title={buildNetTitle(p)}>{fmt(rowTotals.net)}</td>
@@ -758,11 +768,13 @@ export default function CrewPayrollManagementPage() {
             <tfoot>
               <tr className="bg-gray-50 border-t font-semibold">
                 <td className="py-1 px-2" colSpan={4}>Total ({payslips.length} crew)</td>
-                {allowanceOrder.map((name, i) => <td key={name} className={`py-1 px-2 text-right font-mono ${i === 0 ? 'border-l' : ''}`}>{fmt(sumColumn(p => amountByName(p, name, false)))}</td>)}
-                <td className="py-1 px-2 text-right font-mono bg-blue-50/60" title={`Sum of GROSS across ${payslips.length} crew`}>{fmt(totalGross)}</td>
+                {templateAllowanceOrder.map((name, i) => <td key={name} className={`py-1 px-2 text-right font-mono ${i === 0 ? 'border-l' : ''}`}>{fmt(sumColumn(p => amountByName(p, name, false)))}</td>)}
+                <td className="py-1 px-2 text-right font-mono bg-gray-100" title={`Sum of GROSS across ${payslips.length} crew`}>{fmt(totalGross)}</td>
+                {contractAllowanceOrder.map((name, i) => <td key={name} className={`py-1 px-2 text-right font-mono text-blue-700 ${i === 0 ? 'border-l' : ''}`}>{fmt(sumColumn(p => amountByName(p, name, false)))}</td>)}
+                <td className="py-1 px-2 text-right font-mono text-blue-700 bg-blue-50/60" title={`Sum of Total Allowance across ${payslips.length} crew`}>{fmt(totalAllowance)}</td>
                 {deductionOrder.map((name, i) => <td key={name} className={`py-1 px-2 text-right font-mono text-red-600 ${i === 0 ? 'border-l' : ''}`}>{fmt(sumColumn(p => amountByName(p, name, true)))}</td>)}
                 <td className="py-1 px-2 text-right font-mono text-red-600 bg-red-50/60" title={`Sum of DEDUCT across ${payslips.length} crew`}>{fmt(totalDeduction)}</td>
-                <td className="py-1 px-2 text-right font-mono bg-green-50/60 border-l" title={`${fmt(totalGross)} (GROSS) − ${fmt(totalDeduction)} (DEDUCT) = ${fmt(totalNet)} (Net Pay)`}>{fmt(totalNet)}</td>
+                <td className="py-1 px-2 text-right font-mono bg-green-50/60 border-l" title={`${fmt(totalGross)} (GROSS) + ${fmt(totalAllowance)} (Allowance) − ${fmt(totalDeduction)} (DEDUCT) = ${fmt(totalNet)} (Net Pay)`}>{fmt(totalNet)}</td>
                 <td className="py-1 px-2" />
               </tr>
             </tfoot>

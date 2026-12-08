@@ -61,8 +61,8 @@ export const crewPayrollBillingService = {
     const payslipIds = (payslips || []).map(p => p.id);
     const { data: items } = payslipIds.length > 0
       ? await supabase.from('crew_payslip_items').select('*').in('payslip_id', payslipIds).order('display_order')
-      : { data: [] as { payslip_id: string; category: string; source: string; name: string; amount: number; payment_type: string }[] };
-    const itemsByPayslip = new Map<string, { category: string; source: string; name: string; amount: number; payment_type: string }[]>();
+      : { data: [] as { payslip_id: string; category: string; source: string; name: string; amount: number; payment_type: string; payment_method: string | null }[] };
+    const itemsByPayslip = new Map<string, { category: string; source: string; name: string; amount: number; payment_type: string; payment_method: string | null }[]>();
     for (const it of items || []) {
       const arr = itemsByPayslip.get(it.payslip_id) || [];
       arr.push(it);
@@ -97,6 +97,10 @@ export const crewPayrollBillingService = {
           // 뺀다(net_amount/owner_billed_amount 계산에는 그대로 포함되어 있음) — 부분월의
           // 후불성 관계는 이미 "정상 어닝 + X (Deferred) 공제" 쌍으로 열에 드러나 있다.
           if (item.payment_type === 'deferred_payout' || item.payment_type === 'deferred_accrual') continue;
+          // payment_method='owner_billed'인 계약 수당(재고용수당 등)은 이미 owner_billed_amount
+          // 열(아래 p.total_owner_billed)에 따로 나오므로, 여기(선원 급여 항목 분해)에서는 완전히
+          // 제외한다 — 상병수당과 동일한 취급: 급여대장의 "급여/수당" 쪽이 아니라 선주 청구 쪽이다.
+          if (item.category === 'earning' && item.source === 'contract' && item.payment_method === 'owner_billed') continue;
           if (item.category === 'earning') {
             allowanceByName[item.name] = (allowanceByName[item.name] || 0) + item.amount;
             // 급여표(template) 항목과 계약별 수당(contract)은 발생 근거가 달라 별도 열

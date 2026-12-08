@@ -1114,12 +1114,18 @@ export const crewPayrollService = {
     // Lump Sum(deferred_payout, 누적 적립액과 같은 값)은 급여대장 열에서 뺀다(net_amount
     // 계산에는 그대로 포함되어 있음, 개인 급여명세서에서만 확인 가능).
     // earning 항목은 발생 근거(급여표 vs 계약)로 나눠 별도 열 그룹으로 보여준다(2026-12-08).
+    // payment_method='owner_billed'인 계약 수당(재고용수당 등)은 이 선원에게 이 급여대장을
+    // 통해 지급되는 돈이 아니라 선주에게 별도로 청구되는 항목(net_amount 계산에도 포함되지
+    // 않음) — 상병수당과 똑같이 급여대장이 아니라 관리비 청구서 쪽에서 다뤄야 하므로 급여대장
+    // 열 목록/금액 양쪽에서 완전히 제외한다.
     for (const p of payslips) {
       for (const item of p.items) {
         if (item.payment_type === 'deferred_payout' || item.payment_type === 'deferred_accrual') continue;
         if (item.category === 'earning') {
-          if (item.source === 'contract') { if (!contractAllowanceColumns.includes(item.name)) contractAllowanceColumns.push(item.name); }
-          else if (!templateColumns.includes(item.name)) templateColumns.push(item.name);
+          if (item.source === 'contract') {
+            if (item.payment_method === 'owner_billed') continue;
+            if (!contractAllowanceColumns.includes(item.name)) contractAllowanceColumns.push(item.name);
+          } else if (!templateColumns.includes(item.name)) templateColumns.push(item.name);
         }
         if (item.category === 'deduction' && !deductionColumns.includes(item.name)) deductionColumns.push(item.name);
       }
@@ -1130,7 +1136,10 @@ export const crewPayrollService = {
       const deductionByName: Record<string, number> = {};
       for (const item of p.items) {
         if (item.payment_type === 'deferred_payout' || item.payment_type === 'deferred_accrual') continue;
-        if (item.category === 'earning') allowanceByName[item.name] = (allowanceByName[item.name] || 0) + item.amount;
+        if (item.category === 'earning') {
+          if (item.source === 'contract' && item.payment_method === 'owner_billed') continue;
+          allowanceByName[item.name] = (allowanceByName[item.name] || 0) + item.amount;
+        }
         if (item.category === 'deduction') deductionByName[item.name] = (deductionByName[item.name] || 0) + item.amount;
       }
       return {

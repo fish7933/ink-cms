@@ -112,12 +112,13 @@ export function appendTemplateMatrixRows(aoa: ReturnType<typeof cell>[][], templ
 // 계약별 수당을 "기본급" 한 칸으로 뭉치지 않고 항목명별 열로 모두 펼쳐 보여준다.
 function buildLedgerWorksheet(ledger: CrewPayrollLedgerData): XLSX.WorkSheet {
   const { period, ship_name, owner_name, fleet_name, template_name, template_columns, contract_allowance_columns, deduction_columns, rows } = ledger;
-  const headerLabels = ['Rank', 'Grade', 'Name', 'Pay Period', 'Days', ...template_columns, ...contract_allowance_columns, 'GROSS', ...deduction_columns, 'DEDUCT', 'Net Pay'];
+  // GROSS는 급여표(template) 합만 뜻한다 — 계약별 수당(contract)은 급여표에 없는 개념이라
+  // 상병수당처럼 급여(Gross)와 분리해 Total Allowance로 따로 닫는다(사용자 요청 2026-12-08).
+  const headerLabels = ['Rank', 'Grade', 'Name', 'Pay Period', 'Days', ...template_columns, 'GROSS', ...contract_allowance_columns, 'Total Allowance', ...deduction_columns, 'DEDUCT', 'Net Pay'];
   const colCount = headerLabels.length;
-  // 급여표(template) 열과 계약별 수당(contract) 열은 발생 근거가 달라 색을 다르게 준다
-  // (상병수당과 동일한 취급 — 사용자 요청 2026-12-08). GROSS는 둘의 합이라 수당 쪽에 붙인다.
-  const allowanceStartCol = 5 + template_columns.length;
-  const grossCol = allowanceStartCol + contract_allowance_columns.length; // 0-indexed position
+  const grossCol = 5 + template_columns.length; // 0-indexed position
+  const totalAllowanceCol = grossCol + 1 + contract_allowance_columns.length;
+  const rowAllowanceTotal = (r: CrewPayrollLedgerData['rows'][number]) => contract_allowance_columns.reduce((s, name) => s + (r.allowance_by_name[name] || 0), 0);
 
   const aoa: ReturnType<typeof cell>[][] = [];
 
@@ -129,10 +130,10 @@ function buildLedgerWorksheet(ledger: CrewPayrollLedgerData): XLSX.WorkSheet {
   aoa.push(Array.from({ length: colCount }, () => cell('', {})));
 
   aoa.push(headerLabels.map((label, i) => {
-    const isAllowance = i >= allowanceStartCol && i < grossCol;
-    const isDeduction = i > grossCol && label !== 'DEDUCT' && label !== 'Net Pay';
+    const isAllowance = i > grossCol && i < totalAllowanceCol;
+    const isDeduction = i > totalAllowanceCol && label !== 'DEDUCT' && label !== 'Net Pay';
     const isResult = label === 'DEDUCT' || label === 'Net Pay' || label === 'GROSS';
-    const colors = isResult ? RESULT_HEADER : isAllowance ? ALLOWANCE_HEADER : isDeduction ? DEDUCTION_HEADER : HEADER;
+    const colors = isResult ? RESULT_HEADER : isAllowance || label === 'Total Allowance' ? ALLOWANCE_HEADER : isDeduction ? DEDUCTION_HEADER : HEADER;
     return cell(label, {
       font: { bold: true, sz: BASE_SZ, color: { rgb: colors.fg } },
       fill: { fgColor: { rgb: colors.bg } },
@@ -149,8 +150,9 @@ function buildLedgerWorksheet(ledger: CrewPayrollLedgerData): XLSX.WorkSheet {
       cell(`${fmtMD(r.period_start_date)}~${fmtMD(r.period_end_date)}`, { alignment: { horizontal: 'center' }, font: { sz: BASE_SZ }, border: border() }),
       cell(`${r.days_served}/${r.days_in_month}`, { alignment: { horizontal: 'center' }, font: { sz: BASE_SZ }, border: border() }),
       ...template_columns.map(name => cell(r.allowance_by_name[name] || 0, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ }, border: border() })),
+      cell(r.base_amount, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border() }),
       ...contract_allowance_columns.map(name => cell(r.allowance_by_name[name] || 0, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, color: { rgb: ALLOWANCE_HEADER.fg } }, border: border() })),
-      cell(r.gross_amount, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border() }),
+      cell(rowAllowanceTotal(r), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true, color: { rgb: ALLOWANCE_HEADER.fg } }, fill: { fgColor: { rgb: ALLOWANCE_HEADER.bg } }, border: border() }),
       ...deduction_columns.map(name => cell(r.deduction_by_name[name] || 0, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, color: { rgb: DEDUCTION_HEADER.fg } }, border: border() })),
       cell(r.total_deduction, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true, color: { rgb: DEDUCTION_HEADER.fg } }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border() }),
       cell(r.net_amount, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border({ thickBottom: idx === rows.length - 1 }) }),
@@ -165,8 +167,9 @@ function buildLedgerWorksheet(ledger: CrewPayrollLedgerData): XLSX.WorkSheet {
     cell('', { fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     cell('', { fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     ...template_columns.map(name => cell(sum(r => r.allowance_by_name[name] || 0), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) })),
+    cell(sum(r => r.base_amount), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     ...contract_allowance_columns.map(name => cell(sum(r => r.allowance_by_name[name] || 0), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ, color: { rgb: ALLOWANCE_HEADER.fg } }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) })),
-    cell(sum(r => r.gross_amount), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
+    cell(sum(rowAllowanceTotal), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ, color: { rgb: ALLOWANCE_HEADER.fg } }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     ...deduction_columns.map(name => cell(sum(r => r.deduction_by_name[name] || 0), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) })),
     cell(sum(r => r.total_deduction), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     cell(sum(r => r.net_amount), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),

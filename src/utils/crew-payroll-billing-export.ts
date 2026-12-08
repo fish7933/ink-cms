@@ -47,10 +47,13 @@ function buildSummarySheet(data: CrewPayrollBillingData): XLSX.WorkSheet {
 
 function buildShipDetailSheet(section: CrewPayrollBillingShipSection): XLSX.WorkSheet {
   const { template_columns, contract_allowance_columns, deduction_columns, rows } = section;
-  const headerLabels = ['Rank', 'Grade', 'Name', 'Pay Period', 'Days', ...template_columns, ...contract_allowance_columns, 'Total Earnings', ...deduction_columns, 'Total Deductions', 'Net Pay', 'Owner Billed'];
+  // Total Earnings는 급여표(template) 합만 뜻한다 — 계약별 수당(contract)은 급여표에 없는
+  // 개념이라 상병수당처럼 분리해 Total Allowance로 따로 닫는다(사용자 요청 2026-12-08).
+  const headerLabels = ['Rank', 'Grade', 'Name', 'Pay Period', 'Days', ...template_columns, 'Total Earnings', ...contract_allowance_columns, 'Total Allowance', ...deduction_columns, 'Total Deductions', 'Net Pay', 'Owner Billed'];
   const colCount = headerLabels.length;
-  const allowanceStartCol = 5 + template_columns.length;
-  const grossCol = allowanceStartCol + contract_allowance_columns.length;
+  const grossCol = 5 + template_columns.length;
+  const totalAllowanceCol = grossCol + 1 + contract_allowance_columns.length;
+  const rowAllowanceTotal = (r: (typeof rows)[number]) => contract_allowance_columns.reduce((s, name) => s + (r.allowance_by_name[name] || 0), 0);
 
   const aoa: ReturnType<typeof cell>[][] = [];
   const titleParts = [section.owner_name, section.fleet_name, section.ship_name].filter(Boolean).join(' > ');
@@ -61,8 +64,8 @@ function buildShipDetailSheet(section: CrewPayrollBillingShipSection): XLSX.Work
   aoa.push(Array.from({ length: colCount }, () => cell('', {})));
 
   aoa.push(headerLabels.map((label, i) => {
-    const isAllowance = i >= allowanceStartCol && i < grossCol;
-    const isDeduction = i > grossCol && label !== 'Total Deductions' && label !== 'Net Pay' && label !== 'Owner Billed';
+    const isAllowance = (i > grossCol && i < totalAllowanceCol) || label === 'Total Allowance';
+    const isDeduction = i > totalAllowanceCol && label !== 'Total Deductions' && label !== 'Net Pay' && label !== 'Owner Billed';
     const isOwnerBilled = label === 'Owner Billed';
     const isResult = label === 'Total Deductions' || label === 'Net Pay' || label === 'Total Earnings';
     const colors = isOwnerBilled ? OWNER_BILLED_HEADER : isResult ? RESULT_HEADER : isAllowance ? ALLOWANCE_HEADER : isDeduction ? DEDUCTION_HEADER : HEADER;
@@ -82,8 +85,9 @@ function buildShipDetailSheet(section: CrewPayrollBillingShipSection): XLSX.Work
       cell(`${fmtMD(r.period_start_date)}~${fmtMD(r.period_end_date)}`, { alignment: { horizontal: 'center' }, font: { sz: BASE_SZ }, border: border() }),
       cell(`${r.days_served}/${r.days_in_month}`, { alignment: { horizontal: 'center' }, font: { sz: BASE_SZ }, border: border() }),
       ...template_columns.map(name => cell(r.allowance_by_name[name] || 0, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ }, border: border() })),
+      cell(r.base_amount, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border() }),
       ...contract_allowance_columns.map(name => cell(r.allowance_by_name[name] || 0, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, color: { rgb: ALLOWANCE_HEADER.fg } }, border: border() })),
-      cell(r.gross_amount, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border() }),
+      cell(rowAllowanceTotal(r), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true, color: { rgb: ALLOWANCE_HEADER.fg } }, fill: { fgColor: { rgb: ALLOWANCE_HEADER.bg } }, border: border() }),
       ...deduction_columns.map(name => cell(r.deduction_by_name[name] || 0, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, color: { rgb: DEDUCTION_HEADER.fg } }, border: border() })),
       cell(r.total_deduction, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true, color: { rgb: DEDUCTION_HEADER.fg } }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border() }),
       cell(r.net_amount, { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { sz: BASE_SZ, bold: true }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border() }),
@@ -99,8 +103,9 @@ function buildShipDetailSheet(section: CrewPayrollBillingShipSection): XLSX.Work
     cell('', { fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     cell('', { fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     ...template_columns.map(name => cell(sum(r => r.allowance_by_name[name] || 0), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) })),
+    cell(sum(r => r.base_amount), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     ...contract_allowance_columns.map(name => cell(sum(r => r.allowance_by_name[name] || 0), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ, color: { rgb: ALLOWANCE_HEADER.fg } }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) })),
-    cell(sum(r => r.gross_amount), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
+    cell(sum(rowAllowanceTotal), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ, color: { rgb: ALLOWANCE_HEADER.fg } }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     ...deduction_columns.map(name => cell(sum(r => r.deduction_by_name[name] || 0), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) })),
     cell(sum(r => r.total_deduction), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
     cell(sum(r => r.net_amount), { numFmt: '#,##0', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
@@ -113,6 +118,7 @@ function buildShipDetailSheet(section: CrewPayrollBillingShipSection): XLSX.Work
   worksheet['!cols'] = [
     { wch: 14 }, { wch: 8 }, { wch: 8 }, { wch: 13 }, { wch: 10 },
     ...template_columns.map(() => ({ wch: 11 })),
+    { wch: 12 },
     ...contract_allowance_columns.map(() => ({ wch: 11 })),
     { wch: 12 },
     ...deduction_columns.map(() => ({ wch: 11 })),
