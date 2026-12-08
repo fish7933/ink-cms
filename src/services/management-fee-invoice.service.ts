@@ -131,6 +131,7 @@ export interface ManagementFeeInvoiceCrewSalaryRow {
 export interface ManagementFeeInvoiceShipData {
   ship_id: string;
   ship_name: string;
+  fleet_group: string; // "선대구분" 시트용 — 승선 선원이 없는 달에도 항상 채워져야 하므로 crew_salary_rows와 별도로 둔다
   period_id: string | null; // null = 이 달 관리비 계산이 아직 안 된 선박
   crew_count: number;
   payroll_gross_minus_obp: number;
@@ -706,6 +707,7 @@ export const managementFeeInvoiceService = {
       resultShips.push({
         ship_id: ship.id,
         ship_name: ship.name,
+        fleet_group: ship.fleet_group,
         period_id: periodId,
         crew_count: payroll.crewCount,
         payroll_gross_minus_obp: payroll.gross,

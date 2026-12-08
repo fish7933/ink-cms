@@ -50,16 +50,17 @@ export function autoColWidths(aoa: ReturnType<typeof cell>[][], count: number, o
 // 지켜 pageSetup을 직접 끼워 넣는다. 급여대장(1번 시트)은 가로로 넓어 폭만 한 페이지에 맞추고
 // (세로는 인원 수만큼 여러 페이지 허용), 개인 급여명세서(2번 시트부터)는 서명란까지 포함해
 // 통째로 한 페이지에 들어가야 하므로 세로도 한 페이지로 맞춘다.
-export async function applyPrintFit(buffer: ArrayBuffer, sheetCount: number): Promise<Uint8Array> {
+export async function applyPrintFit(buffer: ArrayBuffer, sheetCount: number, wideSheetIndices: number[] = [1]): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(buffer);
+  const wideSheets = new Set(wideSheetIndices);
   for (let i = 1; i <= sheetCount; i++) {
     const path = `xl/worksheets/sheet${i}.xml`;
     const file = zip.file(path);
     if (!file) continue;
     let xml = await file.async('string');
-    const isLedger = i === 1;
-    const orientation = isLedger ? 'landscape' : 'portrait';
-    const fitToHeight = isLedger ? 0 : 1;
+    const isWide = wideSheets.has(i);
+    const orientation = isWide ? 'landscape' : 'portrait';
+    const fitToHeight = isWide ? 0 : 1;
     if (!xml.includes('<sheetPr')) {
       xml = xml.replace(/(<worksheet[^>]*>)/, `$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>`);
     }

@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx-js-style';
 import { cell, border, HEADER, RESULT_HEADER, TOTAL_ROW_BG, BASE_SZ, autoColWidths, applyPrintFit } from '@/utils/crew-payroll-export';
-import type { ManagementFeeInvoiceData, ManagementFeeInvoiceShipData } from '@/services/management-fee-invoice.service';
+import type { ManagementFeeInvoiceData, ManagementFeeInvoiceShipData, ManagementFeeInvoiceCrewSalaryRow } from '@/services/management-fee-invoice.service';
 import type { ManagementFeeLedgerActualCostEntry } from '@/services/management-fee-calc.service';
 
 export interface BankAccountInfo {
@@ -188,6 +188,91 @@ function buildCoverSheet(input: ManagementFeeInvoiceExportInput): XLSX.WorkSheet
   return worksheet;
 }
 
+// "급여&수당" 시트 — 실제 KSS Line 청구서 엑셀의 같은 이름 시트를 그대로 재현한다(화면의
+// CrewSalaryDetailSheetView와 동일한 열 구성). 사용자 요청(2026-12-08): 다운로드되는 엑셀이
+// 실제 KSS 청구서와 다르다는 지적 — 이 시트가 엑셀 내보내기에서 통째로 빠져 있던 게 원인.
+const CREW_SALARY_HEADERS = [
+  'No.', '선명', '사번', '여권', '직책', '성명', '승선일', '하선일', '승/하선',
+  '급여일수', '대리점비 계산일수', 'B/W', 'O/T', 'O/A', 'F/S/A', 'L/P', 'S/A', 'C/C/B', 'FKSU',
+  '월급여', 'OBP', '재고용수당', '대리점비', 'KPI', 'SD Fee', '선발비', '통신비', '비고', '선대', '국적', '상병수당',
+];
+const CREW_SALARY_NUMERIC_COLS = new Set([9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 30]);
+
+function crewSalaryRowToAoaRow(no: number, r: ManagementFeeInvoiceCrewSalaryRow): ReturnType<typeof cell>[] {
+  const values: (string | number)[] = [
+    no, r.ship_name, r.owner_employee_number, r.passport_number, r.rank_label, r.crew_name,
+    r.embark_date, r.disembark_date, r.on_off_flag, r.salary_days || '', r.agency_calc_days || '',
+    r.bw, r.ot, r.oa, r.fsa, r.lp, r.sa, r.ccb, r.fksu, r.total_wage, r.obp, r.reemployment,
+    r.agency_fee, r.kpi, r.sd_fee, r.dispatch_fee, r.comms_fee, r.remark, r.fleet_group, r.nationality, r.sick_pay,
+  ];
+  return values.map((v, i) => cell(v, {
+    font: { sz: BASE_SZ, bold: i === 19 },
+    alignment: { horizontal: CREW_SALARY_NUMERIC_COLS.has(i) ? 'right' as const : i === 0 || i === 8 ? 'center' as const : 'left' as const },
+    numFmt: CREW_SALARY_NUMERIC_COLS.has(i) ? '#,##0.00' : undefined,
+    fill: i === 19 ? { fgColor: { rgb: TOTAL_ROW_BG } } : undefined,
+    border: border(),
+  }));
+}
+
+function buildCrewSalarySheet(data: ManagementFeeInvoiceData): XLSX.WorkSheet {
+  const shipsWithCrew = data.ships.filter(s => s.crew_salary_rows.length > 0);
+  const colCount = CREW_SALARY_HEADERS.length;
+  const aoa: ReturnType<typeof cell>[][] = [];
+
+  aoa.push([cell('급여&수당 내역서', { font: { bold: true, sz: 12 }, alignment: { horizontal: 'center' } }), ...Array.from({ length: colCount - 1 }, () => cell('', {}))]);
+  aoa.push(CREW_SALARY_HEADERS.map(label => cell(label, {
+    font: { bold: true, sz: BASE_SZ, color: { rgb: HEADER.fg } },
+    fill: { fgColor: { rgb: HEADER.bg } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: border({ thickTop: true, thickBottom: true }),
+  })));
+
+  let rowNo = 0;
+  const grandTotals = new Array(colCount).fill(0) as number[];
+  for (const ship of shipsWithCrew) {
+    for (const r of ship.crew_salary_rows) {
+      rowNo += 1;
+      aoa.push(crewSalaryRowToAoaRow(rowNo, r));
+      [r.bw, r.ot, r.oa, r.fsa, r.lp, r.sa, r.ccb, r.fksu, r.total_wage, r.obp, r.reemployment, r.agency_fee, r.kpi, r.sd_fee, r.dispatch_fee, r.comms_fee, r.sick_pay]
+        .forEach((v, i) => { grandTotals[[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 30][i]] += v; });
+    }
+  }
+
+  aoa.push(CREW_SALARY_HEADERS.map((_, i) => {
+    if (i === 0) return cell('전체 합계', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) });
+    if (CREW_SALARY_NUMERIC_COLS.has(i)) return cell(grandTotals[i], { numFmt: '#,##0.00', alignment: { horizontal: 'right' }, font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) });
+    return cell('', { fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) });
+  }));
+
+  const worksheet = XLSX.utils.aoa_to_sheet(aoa);
+  worksheet['!cols'] = autoColWidths(aoa, colCount, { min: 6, max: 20, startRow: 1 });
+  worksheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } }];
+  worksheet['!freeze'] = { xSplit: 9, ySplit: 2 };
+  return worksheet;
+}
+
+// "선대구분" 시트 — 선명→선대 매핑(ships.fleet_group). 실제 계산에는 영향 없는 선주 내부
+// 상업적 그룹 태그 참고용 시트(원본 엑셀과 동일하게 포함).
+function buildFleetGroupSheet(data: ManagementFeeInvoiceData): XLSX.WorkSheet {
+  const aoa: ReturnType<typeof cell>[][] = [];
+  const headerStyle = {
+    font: { bold: true, sz: BASE_SZ, color: { rgb: HEADER.fg } },
+    fill: { fgColor: { rgb: HEADER.bg } },
+    alignment: { horizontal: 'center' as const, vertical: 'center' as const },
+    border: border({ thickTop: true, thickBottom: true }),
+  };
+  aoa.push([cell('선명', headerStyle), cell('선종', headerStyle)]);
+  for (const ship of data.ships) {
+    aoa.push([
+      cell(ship.ship_name, { font: { sz: BASE_SZ }, border: border() }),
+      cell(ship.fleet_group || '', { font: { sz: BASE_SZ }, border: border() }),
+    ]);
+  }
+  const worksheet = XLSX.utils.aoa_to_sheet(aoa);
+  worksheet['!cols'] = autoColWidths(aoa, 2, { min: 10, max: 24 });
+  return worksheet;
+}
+
 function buildDetailSheet(data: ManagementFeeInvoiceData): XLSX.WorkSheet {
   const shipCount = data.ships.length;
   const aoa: ReturnType<typeof cell>[][] = [];
@@ -279,14 +364,18 @@ export function buildManagementFeeInvoiceWorkbook(input: ManagementFeeInvoiceExp
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, buildCoverSheet(input), '표지');
   XLSX.utils.book_append_sheet(workbook, buildDetailSheet(input.data), '비용상세내역');
+  XLSX.utils.book_append_sheet(workbook, buildCrewSalarySheet(input.data), '급여&수당');
   XLSX.utils.book_append_sheet(workbook, buildActualCostDetailSheet(input.data, input.actualCostEntriesByShip), '승하선 비용상세');
+  XLSX.utils.book_append_sheet(workbook, buildFleetGroupSheet(input.data), '선대구분');
   return workbook;
 }
 
 export async function exportManagementFeeInvoiceToExcel(input: ManagementFeeInvoiceExportInput): Promise<void> {
   const workbook = buildManagementFeeInvoiceWorkbook(input);
   const rawBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
-  const buffer = await applyPrintFit(rawBuffer, workbook.SheetNames.length);
+  // 시트 순서: 1=표지, 2=비용상세내역, 3=급여&수당, 4=승하선 비용상세, 5=선대구분.
+  // 표지와 급여&수당은 열이 많아 가로(landscape)+세로 여러 페이지 허용, 나머지는 세로 1페이지.
+  const buffer = await applyPrintFit(rawBuffer, workbook.SheetNames.length, [1, 3]);
   const blob = new Blob([buffer as unknown as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
