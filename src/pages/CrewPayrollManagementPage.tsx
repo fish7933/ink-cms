@@ -394,15 +394,22 @@ export default function CrewPayrollManagementPage() {
   // 항목은 이미 위 두 항목이 같은 정보를 보여주므로 급여대장 열에는 중복 노출하지 않는다.
   // 하선월 일괄지급(Lump Sum) 항목도 그 자체가 누적 적립액과 같은 값이라 열로 노출하면
   // 결국 적립액을 보여주는 셈이 되므로 급여대장에서는 뺀다(net_amount 계산에는 그대로 포함).
-  const allowanceOrder: string[] = [];
+  // 급여표(template) 항목과 계약별 수당(contract)은 발생 근거가 달라 "Earnings"/"Allowance"로
+  // 열 그룹을 나눠 보여준다(상병수당과 동일한 취급 — 사용자 요청 2026-12-08).
+  const templateAllowanceOrder: string[] = [];
+  const contractAllowanceOrder: string[] = [];
   const deductionOrder: string[] = [];
   for (const p of payslips) {
     for (const item of p.items) {
       if (item.payment_type === 'deferred_payout' || item.payment_type === 'deferred_accrual') continue;
-      if (item.category === 'earning' && !allowanceOrder.includes(item.name)) allowanceOrder.push(item.name);
+      if (item.category === 'earning') {
+        if (item.source === 'contract') { if (!contractAllowanceOrder.includes(item.name)) contractAllowanceOrder.push(item.name); }
+        else if (!templateAllowanceOrder.includes(item.name)) templateAllowanceOrder.push(item.name);
+      }
       if (item.category === 'deduction' && !deductionOrder.includes(item.name)) deductionOrder.push(item.name);
     }
   }
+  const allowanceOrder = [...templateAllowanceOrder, ...contractAllowanceOrder];
   const findItem = (p: CrewPayslipWithDetails, name: string, deduction: boolean) =>
     p.items.find(i => (deduction ? i.category === 'deduction' : i.category === 'earning') && i.name === name);
   // 아직 저장하지 않은 draft 입력값이 있으면 그 값을, 없으면 저장된 금액을 쓴다 — 항목 셀뿐
@@ -690,14 +697,20 @@ export default function CrewPayrollManagementPage() {
                 <th rowSpan={2} className="text-left p-2 font-medium text-gray-600">Name</th>
                 <th rowSpan={2} className="text-center p-2 font-medium text-gray-600">Pay Period</th>
                 <th rowSpan={2} className="text-center p-2 font-medium text-gray-600">Days</th>
-                <th colSpan={allowanceOrder.length + 1} className="text-center py-1 text-[10px] font-semibold text-blue-700 bg-blue-50/60 border-l">Earnings</th>
+                {templateAllowanceOrder.length > 0 && (
+                  <th colSpan={templateAllowanceOrder.length} className="text-center py-1 text-[10px] font-semibold text-gray-600 bg-gray-100 border-l">Earnings</th>
+                )}
+                <th colSpan={contractAllowanceOrder.length + 1} className={`text-center py-1 text-[10px] font-semibold text-blue-700 bg-blue-50/60 ${templateAllowanceOrder.length === 0 ? 'border-l' : ''}`}>Allowance</th>
                 <th colSpan={deductionOrder.length + 1} className="text-center py-1 text-[10px] font-semibold text-red-600 bg-red-50/60 border-l">Deductions</th>
                 <th rowSpan={2} className="text-right p-2 font-medium text-gray-600 bg-green-50/60 border-l">Net Pay</th>
                 <th rowSpan={2} className="text-right p-2 font-medium text-gray-600 w-36">Actions</th>
               </tr>
               <tr>
-                {allowanceOrder.map((name, i) => (
+                {templateAllowanceOrder.map((name, i) => (
                   <th key={name} className={`text-right p-2 font-medium text-gray-600 ${i === 0 ? 'border-l' : ''}`}>{name}</th>
+                ))}
+                {contractAllowanceOrder.map((name, i) => (
+                  <th key={name} className={`text-right p-2 font-medium text-blue-700 ${i === 0 && templateAllowanceOrder.length === 0 ? 'border-l' : ''}`}>{name}</th>
                 ))}
                 <th className="text-right p-2 font-medium text-gray-600 bg-blue-50/60">GROSS</th>
                 {deductionOrder.map((name, i) => <th key={name} className={`text-right p-2 font-medium text-red-500 ${i === 0 ? 'border-l' : ''}`}>{name}</th>)}
