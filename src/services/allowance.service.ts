@@ -607,4 +607,17 @@ export const allowanceService = {
     const { error } = await supabase.from('crew_contract_allowances').delete().eq('id', id);
     if (error) throw error;
   },
+
+  // 관리비 계산/청구서는 "재고용수당"을 crew_payslip_items.name으로 찾아내는데, 그 이름은
+  // allowance_items.name을 그대로 복사해둔 자유 텍스트라 관리자가 뭐라고 입력했는지에 따라
+  // 달라진다(실제로 code='rehire' 항목의 name이 "재고용수당"이 아니라 "Rehire Allowance"로
+  // 등록돼 있어, 하드코딩된 한글 문자열로만 찾으면 누락되는 버그가 있었다 — 2026-12-08).
+  // code는 생성 후 수정 불가능한 안정적 식별자이므로 그걸로 찾아 실제 쓰인 이름들을 반환한다.
+  // 비활성화된 과거 항목도 포함(과거 급여명세서가 그 이름을 그대로 쓰고 있을 수 있음).
+  async getRehireAllowanceItemNames(): Promise<string[]> {
+    const { data } = await supabase.from('allowance_items').select('name, code').eq('code', 'rehire');
+    const names = new Set<string>((data || []).map(d => d.name as string));
+    names.add('재고용수당'); // 과거부터 쓰인 관례적 이름 — 안전망으로 항상 포함
+    return [...names];
+  },
 };

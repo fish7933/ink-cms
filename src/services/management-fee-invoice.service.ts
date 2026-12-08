@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { getCurrentUser } from '@/lib/store';
 import { sickPayService } from '@/services/sick-pay.service';
 import { exchangeRateService } from '@/services/exchange-rate.service';
+import { allowanceService } from '@/services/allowance.service';
 
 function monthRange(yearMonth: string): { start: string; end: string } {
   const [y, m] = yearMonth.split('-').map(Number);
@@ -507,8 +508,13 @@ export const managementFeeInvoiceService = {
     const ownerBillingBasisByComponentName = new Map((ownerBillingComponentsRaw || []).map(c => [c.name as string, (c.owner_billing_basis as 'monthly' | 'on_disembark') || 'monthly']));
 
     // OBP/FKSU는 선주가 선원 급여에서 매달 공제하는 항목이라 선주 청구 급여에서도 그대로 공제한다.
+    // 재고용수당은 allowance_items.name을 그대로 복사한 자유 텍스트라 실제로는 "Rehire
+    // Allowance"로 등록돼 있을 수 있음 — code='rehire' 기준으로 실제 쓰인 이름을 찾는다
+    // (하드코딩된 한글 문자열로만 찾아서 GREEN ONE 등 일부 선원의 재고용수당이 청구서에서
+    // 통째로 빠지던 버그, 2026-12-08).
+    const rehireNames = await allowanceService.getRehireAllowanceItemNames();
     const { data: itemsRaw } = payslipIds.length > 0
-      ? await supabase.from('crew_payslip_items').select('payslip_id, name, category, source, payment_type, amount').in('payslip_id', payslipIds).in('name', ['OBP', 'FKSU', '재고용수당'])
+      ? await supabase.from('crew_payslip_items').select('payslip_id, name, category, source, payment_type, amount').in('payslip_id', payslipIds).in('name', ['OBP', 'FKSU', ...rehireNames])
       : { data: [] as { payslip_id: string; name: string; category: string; source: string; payment_type: string; amount: number }[] };
     const obpByPayslip = new Map<string, number>();
     const fksuByPayslip = new Map<string, number>();
@@ -516,7 +522,7 @@ export const managementFeeInvoiceService = {
     for (const it of itemsRaw || []) {
       if (it.name === 'OBP' && it.category === 'deduction') obpByPayslip.set(it.payslip_id, (obpByPayslip.get(it.payslip_id) || 0) + Number(it.amount));
       if (it.name === 'FKSU' && it.category === 'deduction') fksuByPayslip.set(it.payslip_id, (fksuByPayslip.get(it.payslip_id) || 0) + Number(it.amount));
-      if (it.name === '재고용수당') reemploymentByPayslip.set(it.payslip_id, (reemploymentByPayslip.get(it.payslip_id) || 0) + Number(it.amount));
+      if (rehireNames.includes(it.name)) reemploymentByPayslip.set(it.payslip_id, (reemploymentByPayslip.get(it.payslip_id) || 0) + Number(it.amount));
     }
 
     // 급여 템플릿 항목(source='template', 급여 항목) 중 선주 청구 대상만 골라 payslip별로 합산

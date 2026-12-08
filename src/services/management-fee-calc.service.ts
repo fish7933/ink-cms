@@ -4,6 +4,7 @@ import type { ManagementFeeTemplate, ManagementFeeTemplateItem, ManagementFeeIte
 import { crewDisplayName } from '@/lib/utils';
 import { exchangeRateService } from '@/services/exchange-rate.service';
 import { sickPayService } from '@/services/sick-pay.service';
+import { allowanceService } from '@/services/allowance.service';
 
 function daysInMonth(yearMonth: string): number {
   const [y, m] = yearMonth.split('-').map(Number);
@@ -974,8 +975,11 @@ export const managementFeeCalcService = {
 
     // OBP/FKSU는 선주가 선원 급여에서 매달 공제하는 항목이라(salary_components에 이미
     // component_type='deduction'로 등록됨) 선주 청구 급여에서도 그대로 공제해야 한다.
+    // 재고용수당은 allowance_items.name을 그대로 복사한 자유 텍스트라 실제로는 "Rehire
+    // Allowance"로 등록돼 있을 수 있음 — code='rehire' 기준으로 실제 쓰인 이름을 찾는다.
+    const rehireNames = await allowanceService.getRehireAllowanceItemNames();
     const { data: obpReemployItemsRaw } = payslipIds.length > 0
-      ? await supabase.from('crew_payslip_items').select('payslip_id, name, category, amount').in('payslip_id', payslipIds).in('name', ['OBP', 'FKSU', '재고용수당'])
+      ? await supabase.from('crew_payslip_items').select('payslip_id, name, category, amount').in('payslip_id', payslipIds).in('name', ['OBP', 'FKSU', ...rehireNames])
       : { data: [] as { payslip_id: string; name: string; category: string; amount: number }[] };
     const obpByPayslip = new Map<string, number>();
     const fksuByPayslip = new Map<string, number>();
@@ -983,7 +987,7 @@ export const managementFeeCalcService = {
     for (const it of obpReemployItemsRaw || []) {
       if (it.name === 'OBP' && it.category === 'deduction') obpByPayslip.set(it.payslip_id, (obpByPayslip.get(it.payslip_id) || 0) + Number(it.amount));
       if (it.name === 'FKSU' && it.category === 'deduction') fksuByPayslip.set(it.payslip_id, (fksuByPayslip.get(it.payslip_id) || 0) + Number(it.amount));
-      if (it.name === '재고용수당') reemploymentByPayslip.set(it.payslip_id, (reemploymentByPayslip.get(it.payslip_id) || 0) + Number(it.amount));
+      if (rehireNames.includes(it.name)) reemploymentByPayslip.set(it.payslip_id, (reemploymentByPayslip.get(it.payslip_id) || 0) + Number(it.amount));
     }
 
     const { data: templateEarningItemsRaw } = payslipIds.length > 0
