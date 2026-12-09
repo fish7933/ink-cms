@@ -100,9 +100,8 @@ export default function CrewPayrollManagementPage() {
   const [viewingSickPayRow, setViewingSickPayRow] = useState<CrewSickPayLedgerRow | null>(null);
   const [sickPayRowEntries, setSickPayRowEntries] = useState<{ year_month: string; amount: number; confirmed: boolean }[]>([]);
   const [sickPayRowEntriesLoading, setSickPayRowEntriesLoading] = useState(false);
-  // 계약별 수당 상세/급여표 참고표는 기본 접힌 상태로 — 펼치면 클릭해서 봐야 할 만큼 페이지가
-  // 길어지던 문제를 줄인다(사용자 요청 2026-12-09).
-  const [showAllowanceDetail, setShowAllowanceDetail] = useState(false);
+  // 급여표 참고표는 기본 접힌 상태로 — 펼치면 클릭해서 봐야 할 만큼 페이지가 길어지던 문제를
+  // 줄인다(사용자 요청 2026-12-09). Allowance는 상병수당과 동일하게 항상 펼쳐서 보여준다.
   const [showTemplateMatrix, setShowTemplateMatrix] = useState(false);
 
   // 상병(질병/부상) 하선 선원의 급여 — 선원 급여대장 자체에는 들어가지 않지만, 이 선박·이 달에
@@ -406,9 +405,8 @@ export default function CrewPayrollManagementPage() {
   for (const p of payslips) {
     for (const item of p.items) {
       if (item.payment_type === 'deferred_payout' || item.payment_type === 'deferred_accrual') continue;
-      // payment_method='owner_billed'인 계약 수당은 이 급여대장이 아니라 관리비 청구서 쪽
-      // 항목이라(상병수당과 동일한 취급) 열 목록에도 올리지 않는다.
-      if (item.category === 'earning' && item.source === 'contract' && item.payment_method === 'owner_billed') continue;
+      // 계약별 수당(owner_billed 포함)은 급여표 열 목록에선 빼지만, 상병수당과 똑같이 급여대장
+      // 안에 자기만의 섹션으로 항상 보여준다(완전히 숨기지 않음 — 사용자 요청 2026-12-09).
       if (item.category === 'earning') {
         if (item.source === 'contract') { if (!contractAllowanceOrder.includes(item.name)) contractAllowanceOrder.push(item.name); }
         else if (!templateAllowanceOrder.includes(item.name)) templateAllowanceOrder.push(item.name);
@@ -416,6 +414,11 @@ export default function CrewPayrollManagementPage() {
       if (item.category === 'deduction' && !deductionOrder.includes(item.name)) deductionOrder.push(item.name);
     }
   }
+  // payment_method='owner_billed'인 항목명 — Allowance 섹션 헤더에 "(Owner Billed)"로 표시해
+  // 선주에게 별도 청구되는 금액이라 Net Pay에 안 들어간다는 걸 분명히 한다.
+  const ownerBilledAllowanceNames = new Set(
+    payslips.flatMap(p => p.items.filter(i => i.category === 'earning' && i.source === 'contract' && i.payment_method === 'owner_billed').map(i => i.name))
+  );
   const findItem = (p: CrewPayslipWithDetails, name: string, deduction: boolean) =>
     p.items.find(i => (deduction ? i.category === 'deduction' : i.category === 'earning') && i.name === name);
   // 아직 저장하지 않은 draft 입력값이 있으면 그 값을, 없으면 저장된 금액을 쓴다 — 항목 셀뿐
@@ -430,6 +433,9 @@ export default function CrewPayrollManagementPage() {
     return item ? effectiveAmount(item) : 0;
   };
   const sumColumn = (f: (p: CrewPayslipWithDetails) => number) => payslips.reduce((sum, p) => sum + f(p), 0);
+  // Allowance 섹션의 "Total" 열 — payment_method와 무관하게 이 선원의 계약 수당 전체 합
+  // (Net Pay에 실제로 들어가는 금액은 computeRowTotals().allowance처럼 owner_billed를 뺀 값).
+  const rowContractAllowanceTotal = (p: CrewPayslipWithDetails) => contractAllowanceOrder.reduce((s, name) => s + amountByName(p, name, false), 0);
   // GROSS는 급여표(template) 항목의 합만을 뜻한다 — 계약별 수당(contract)은 급여표에 없는
   // 개념이라 상병수당처럼 급여(Gross)와는 별도로 다뤄야 한다(사용자 요청 2026-12-08). Net Pay는
   // 실제 지급액이라 전과 동일하게 base+allowance-deduction 그대로 계산한다(allowance도 실제로
@@ -456,11 +462,6 @@ export default function CrewPayrollManagementPage() {
     const items = p.items.filter(i => i.source === 'template' && i.category === 'earning' && i.payment_type !== 'deferred_accrual' && i.payment_type !== 'deferred_payout');
     const lines = items.map(i => `${i.name}: ${fmt(effectiveAmount(i))}`);
     return [...lines, `= GROSS ${fmt(computeRowTotals(p).gross)}`].join('\n');
-  };
-  const buildAllowanceTitle = (p: CrewPayslipWithDetails) => {
-    const items = p.items.filter(i => i.category === 'earning' && i.source === 'contract' && i.payment_method !== 'owner_billed');
-    const lines = items.map(i => `${i.name}: ${fmt(effectiveAmount(i))}`);
-    return [...lines, `= Total Allowance ${fmt(computeRowTotals(p).allowance)}`].join('\n');
   };
   const buildDeductTitle = (p: CrewPayslipWithDetails) => {
     const items = p.items.filter(i => i.category === 'deduction');
@@ -775,52 +776,45 @@ export default function CrewPayrollManagementPage() {
             </tfoot>
           </table>
           {/* 계약별 수당(재고용수당 등)은 급여표(template)에 없는 개념이라 Earnings/GROSS와
-              섞지 않고 별도 섹션으로 분리한다(사용자 요청 2026-12-09) — 기본은 접힌 상태. */}
+              섞지 않는다 — 상병수당과 똑같이 자기만의 섹션으로 항상 보여준다(완전히 숨기지도,
+              접어두지도 않음 — 사용자 요청 2026-12-09). owner_billed 항목은 선주에게 별도
+              청구되는 금액이라 Net Pay에는 포함되지 않으므로 그렇게 표시해둔다. */}
           {contractAllowanceOrder.length > 0 && (
-            <div className="border-t">
-              <button
-                type="button"
-                className="w-full flex items-center justify-between px-2 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50/40"
-                onClick={() => setShowAllowanceDetail(v => !v)}
-              >
-                <span className="flex items-center gap-1.5">
-                  {showAllowanceDetail ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                  Allowance detail (contract-based, separate from Earnings) — {fmt(totalAllowance)} total
-                </span>
-              </button>
-              {showAllowanceDetail && (
-                <div className="px-2 pb-3">
-                  <div className="rounded-md border border-blue-200 overflow-hidden overflow-x-auto no-scrollbar">
-                    <table className="w-full text-xs whitespace-nowrap">
-                      <thead className="bg-blue-50/60 border-b border-blue-200">
-                        <tr>
-                          <th className="text-left py-1 px-2 font-medium text-blue-700">Rank</th>
-                          <th className="text-left py-1 px-2 font-medium text-blue-700">Name</th>
-                          {contractAllowanceOrder.map(name => <th key={name} className="text-right py-1 px-2 font-medium text-blue-700">{name}</th>)}
-                          <th className="text-right py-1 px-2 font-medium text-blue-700">Total Allowance</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {payslips.filter(p => computeRowTotals(p).allowance > 0).map(p => (
-                          <tr key={p.id} className="border-b border-blue-100">
-                            <td className="py-1 px-2 text-gray-600">{p.rank_code}{p.rank_grade ? `(${p.rank_grade})` : ''}</td>
-                            <td className="py-1 px-2 font-medium">{p.crew_name}</td>
-                            {contractAllowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
-                            <td className="py-1 px-2 text-right font-mono font-semibold text-blue-700" title={buildAllowanceTitle(p)}>{fmt(computeRowTotals(p).allowance)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr className="bg-blue-50/40 border-t font-semibold">
-                          <td className="py-1 px-2" colSpan={2}>Total</td>
-                          {contractAllowanceOrder.map(name => <td key={name} className="py-1 px-2 text-right font-mono text-blue-700">{fmt(sumColumn(p => amountByName(p, name, false)))}</td>)}
-                          <td className="py-1 px-2 text-right font-mono text-blue-700">{fmt(totalAllowance)}</td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                </div>
-              )}
+            <div className="px-2 py-3 border-t">
+              <p className="text-xs font-semibold text-blue-700 mb-1.5">⚠ Allowance — contract-based, separate from salary template (Owner Billed items claimed separately, not included in Net Pay)</p>
+              <div className="rounded-md border border-blue-200 overflow-hidden overflow-x-auto no-scrollbar">
+                <table className="w-full text-xs whitespace-nowrap">
+                  <thead className="bg-blue-50/60 border-b border-blue-200">
+                    <tr>
+                      <th className="text-left py-1 px-2 font-medium text-blue-700">Rank</th>
+                      <th className="text-left py-1 px-2 font-medium text-blue-700">Name</th>
+                      {contractAllowanceOrder.map(name => (
+                        <th key={name} className="text-right py-1 px-2 font-medium text-blue-700">
+                          {name}{ownerBilledAllowanceNames.has(name) ? ' (Owner Billed)' : ''}
+                        </th>
+                      ))}
+                      <th className="text-right py-1 px-2 font-medium text-blue-700">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payslips.filter(p => rowContractAllowanceTotal(p) > 0).map(p => (
+                      <tr key={p.id} className="border-b border-blue-100">
+                        <td className="py-1 px-2 text-gray-600">{p.rank_code}{p.rank_grade ? `(${p.rank_grade})` : ''}</td>
+                        <td className="py-1 px-2 font-medium">{p.crew_name}</td>
+                        {contractAllowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
+                        <td className="py-1 px-2 text-right font-mono font-semibold text-blue-700">{fmt(rowContractAllowanceTotal(p))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-blue-50/40 border-t font-semibold">
+                      <td className="py-1 px-2" colSpan={2}>Total</td>
+                      {contractAllowanceOrder.map(name => <td key={name} className="py-1 px-2 text-right font-mono text-blue-700">{fmt(sumColumn(p => amountByName(p, name, false)))}</td>)}
+                      <td className="py-1 px-2 text-right font-mono text-blue-700">{fmt(sumColumn(rowContractAllowanceTotal))}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             </div>
           )}
           {/* 하선월 후불성 급여 일괄지급은 net_amount에서 빠지므로(급여와는 별도 정산), 상병급여와
