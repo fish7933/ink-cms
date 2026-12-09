@@ -113,5 +113,8 @@
   "요청 사유 (선택)": "Reason for Request (Optional)",
   "요청 사유를 입력하세요...": "Enter a reason for the request...",
   "처리 중...": "Processing...",
-  "{{count}}건 결재 상신": "Submit Approval for {{count}}"
+  "{{count}}건 결재 상신": "Submit Approval for {{count}}",
+  "승선 중인 선원만 계약을 저장할 수 있습니다.": "Only crew members currently onboard can have their contract saved.",
+  "승선 중 아님": "Not onboard",
+  "이 선원은 현재 승선 중이 아니라 계약을 저장할 수 없습니다 — 계약은 승선 선원의 급여 지급을 전제로 합니다.": "This crew member is not currently onboard, so the contract can't be saved — contracts presuppose paying salary to an onboard crew member."
 }

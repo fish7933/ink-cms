@@ -40,7 +40,7 @@ const CURRENCIES = ['USD', 'KRW', 'EUR', 'JPY', 'SGD'];
 const BASIS_LABELS: Record<AllowancePaymentBasis, string> = { monthly: '매월 지급', on_embark_once: '승선월 1회', disembark_settlement: '하선 시 정산' };
 const METHOD_LABELS: Record<AllowancePaymentMethod, string> = { ship_direct: '본선 직접지급', owner_billed: '선주 청구' };
 const KIND_LABELS: Record<AllowanceKind, string> = { allowance: '수당', deduction: '공제' };
-interface CrewOption { id: string; name: string; rank: string; rank_id: string; }
+interface CrewOption { id: string; name: string; rank: string; rank_id: string; current_ship_id: string | null; }
 interface ShipOption { id: string; name: string; }
 
 export default function ContractManagementPage() {
@@ -79,8 +79,8 @@ export default function ContractManagementPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    Promise.all([supabase.from('crew_members').select('id, name, rank, rank_id'), supabase.from('ships').select('id, name')]).then(([crew, ships]) => {
-      if (crew.data) setCrewOptions(crew.data.map(c => ({ id: c.id, name: c.name || '', rank: c.rank || '', rank_id: c.rank_id || '' })));
+    Promise.all([supabase.from('crew_members').select('id, name, rank, rank_id, current_ship_id'), supabase.from('ships').select('id, name')]).then(([crew, ships]) => {
+      if (crew.data) setCrewOptions(crew.data.map(c => ({ id: c.id, name: c.name || '', rank: c.rank || '', rank_id: c.rank_id || '', current_ship_id: c.current_ship_id || null })));
       if (ships.data) setShipOptions(ships.data);
     });
     allowanceService.getItems().then(setAllowanceItems);
@@ -363,6 +363,10 @@ export default function ContractManagementPage() {
 
   if (loading) return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600" /></div>;
 
+  // 계약은 승선 중인 선원의 급여 지급을 전제로 한다 — 승선하지 않은 선원에게 지급할 승선급은
+  // 없으므로, 선택된 선원이 지금 승선 중이 아니면 저장을 막는다(사용자 확인, 2026-12-09).
+  const selectedCrewOnboard = form.crew_member_id ? !!crewOptions.find(c => c.id === form.crew_member_id)?.current_ship_id : false;
+
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-4">
       <Card>
@@ -372,14 +376,20 @@ export default function ContractManagementPage() {
               {formView !== null && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={closeForm}><ArrowLeft className="w-4 h-4" /></Button>}
               <div><CardTitle className="text-base">{formView !== null ? (renewContext ? t('계약 연장') : formView.record ? t('계약 수정') : t('계약 등록')) : t('계약 관리')}</CardTitle><p className="text-xs text-muted-foreground mt-1">{formView !== null ? t('선원 고용 계약 정보를 입력합니다') : t('선원 고용 계약을 관리합니다')}</p></div>
             </div>
-            {formView !== null ? <Button size="sm" className="gap-1.5 h-8" onClick={handleSave} disabled={saving}><Save className="w-4 h-4" />{saving ? t('저장 중...') : t('저장')}</Button> : permissions.canCreate && <Button size="sm" className="gap-1.5 h-8" onClick={() => openForm()}><Plus className="w-4 h-4" />{t('계약 등록')}</Button>}
+            {formView !== null ? <Button size="sm" className="gap-1.5 h-8" onClick={handleSave} disabled={saving || !selectedCrewOnboard} title={!selectedCrewOnboard ? t('승선 중인 선원만 계약을 저장할 수 있습니다.') : undefined}><Save className="w-4 h-4" />{saving ? t('저장 중...') : t('저장')}</Button> : permissions.canCreate && <Button size="sm" className="gap-1.5 h-8" onClick={() => openForm()}><Plus className="w-4 h-4" />{t('계약 등록')}</Button>}
           </div>
         </CardHeader>
         <CardContent className="pt-0 space-y-3">
           {formView !== null ? (
             <div className="space-y-4 pt-2">
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5"><Label className="text-xs">{t('선원 *')}</Label><Select value={form.crew_member_id} onValueChange={v => setForm({ ...form, crew_member_id: v })}><SelectTrigger className="h-9 text-sm"><SelectValue placeholder={t('선원 선택')} /></SelectTrigger><SelectContent>{crewOptions.map(c => <SelectItem key={c.id} value={c.id}>{c.name} ({c.rank})</SelectItem>)}</SelectContent></Select></div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">{t('선원 *')}</Label>
+                  <Select value={form.crew_member_id} onValueChange={v => setForm({ ...form, crew_member_id: v })}><SelectTrigger className="h-9 text-sm"><SelectValue placeholder={t('선원 선택')} /></SelectTrigger><SelectContent>{crewOptions.map(c => <SelectItem key={c.id} value={c.id}>{c.name} ({c.rank}){!c.current_ship_id ? ` — ${t('승선 중 아님')}` : ''}</SelectItem>)}</SelectContent></Select>
+                  {form.crew_member_id && !selectedCrewOnboard && (
+                    <p className="text-[11px] text-red-600">{t('이 선원은 현재 승선 중이 아니라 계약을 저장할 수 없습니다 — 계약은 승선 선원의 급여 지급을 전제로 합니다.')}</p>
+                  )}
+                </div>
                 <div className="space-y-1.5"><Label className="text-xs">{t('선박')}</Label><Select value={form.ship_id} onValueChange={v => setForm({ ...form, ship_id: v })}><SelectTrigger className="h-9 text-sm"><SelectValue placeholder={t('선박 선택')} /></SelectTrigger><SelectContent>{shipOptions.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select></div>
               </div>
               <div className="grid grid-cols-3 gap-4">

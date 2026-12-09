@@ -333,5 +333,6 @@
   "갱신됨": "Renewed",
   "급여: 계약시작일 기준": "Pay basis: contract start date",
   "자세히/수정": "Details / Edit",
-  "계약관리": "Contract Management"
+  "계약관리": "Contract Management",
+  "계약은 승선 중인 선원의 급여 지급을 전제로 하므로, 승선 중이 아니면 새 계약을 작성할 수 없습니다.": "Contracts presuppose paying salary to an onboard crew member, so a new contract can't be created unless this crew member is currently onboard."
 }

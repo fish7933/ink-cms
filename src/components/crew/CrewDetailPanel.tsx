@@ -1932,7 +1932,12 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                     ? t('현재 승선 선박: {{ship}}', { ship: [shipContext.shipName, shipContext.ownerName, shipContext.fleetName].filter(Boolean).join(' / ') })
                     : t('현재 승선 중인 선박 없음')}
                 </div>
-                <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1.5" onClick={() => openNewTab(`/contract-management?crew=${id}`, t('계약관리'))}>
+                <Button
+                  type="button" size="sm" variant="outline" className="h-7 text-xs gap-1.5"
+                  disabled={crewStatus !== 'onboard'}
+                  title={crewStatus !== 'onboard' ? t('계약은 승선 중인 선원의 급여 지급을 전제로 하므로, 승선 중이 아니면 새 계약을 작성할 수 없습니다.') : undefined}
+                  onClick={() => openNewTab(`/contract-management?crew=${id}`, t('계약관리'))}
+                >
                   <Plus className="h-3 w-3" />{t('새 계약 작성')}
                 </Button>
               </div>
