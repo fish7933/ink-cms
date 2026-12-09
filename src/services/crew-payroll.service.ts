@@ -1025,7 +1025,11 @@ export const crewPayrollService = {
         .filter(c => c.crew_member_id === r.crew_member_id && c.start_date <= r.embark_date && c.end_date >= r.embark_date)
         .sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
       const contract = candidates[0];
-      if (contract && contract.status === 'active') continue;
+      // 'draft'(결재대기)만 진짜 미승인 상태다 — active/completed/terminated/renewed는 전부
+      // 한 번이라도 정식 승인된 뒤에만 도달하는 상태라, 예를 들어 상병 등으로 이미 정상
+      // 하선 처리되어 계약이 'completed'로 종결된 선원까지 "계약 미승인"으로 잘못 잡히는
+      // 문제가 있었다(2026-12-09, 사용자 확인).
+      if (contract && contract.status !== 'draft') continue;
 
       const crew = r.crew_members as { name?: string; name_english?: string } | null;
       const rank = r.ranks as { name?: string; rank_code?: string } | null;
