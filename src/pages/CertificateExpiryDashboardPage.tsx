@@ -29,7 +29,10 @@ export default function CertificateExpiryDashboardPage() {
   const [stats, setStats] = useState<CertExpiryStats>({ expired: 0, critical: 0, warning: 0, caution: 0, valid: 0, total: 0 });
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  // 리스트를 처음 열었을 때 유효(만료 멀리 남음) 증서까지 섞여 보이던 문제 — 30일 이내
+  // 만료되는 것만 기본으로 보여준다(사용자 요청 2026-12-09). 만료됨/60일/90일/유효는 위
+  // 통계 카드나 드롭다운에서 바로 선택해 확인할 수 있다.
+  const [statusFilter, setStatusFilter] = useState('critical');
 
   useEffect(() => {
     loadData();
@@ -122,8 +125,8 @@ export default function CertificateExpiryDashboardPage() {
                   {Object.entries(STATUS_CONFIG).map(([k, v]) => <SelectItem key={k} value={k}>{t(v.label)}</SelectItem>)}
                 </SelectContent>
               </Select>
-              {(statusFilter !== 'all' || searchTerm) && (
-                <Button variant="outline" size="sm" onClick={() => { setStatusFilter('all'); setSearchTerm(''); }} className="h-9 text-xs gap-1">
+              {(statusFilter !== 'critical' || searchTerm) && (
+                <Button variant="outline" size="sm" onClick={() => { setStatusFilter('critical'); setSearchTerm(''); }} className="h-9 text-xs gap-1">
                   <X className="w-3 h-3" />{t('초기화')}
                 </Button>
               )}
