@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
-import { Printer, RefreshCw, FileSpreadsheet, Send, ExternalLink, Trash2, Wallet, CheckCircle2, Eye, History, Save, X } from 'lucide-react';
+import { Printer, RefreshCw, FileSpreadsheet, Send, ExternalLink, Trash2, Wallet, CheckCircle2, Eye, History, Save, X, ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -100,6 +100,10 @@ export default function CrewPayrollManagementPage() {
   const [viewingSickPayRow, setViewingSickPayRow] = useState<CrewSickPayLedgerRow | null>(null);
   const [sickPayRowEntries, setSickPayRowEntries] = useState<{ year_month: string; amount: number; confirmed: boolean }[]>([]);
   const [sickPayRowEntriesLoading, setSickPayRowEntriesLoading] = useState(false);
+  // 계약별 수당 상세/급여표 참고표는 기본 접힌 상태로 — 펼치면 클릭해서 봐야 할 만큼 페이지가
+  // 길어지던 문제를 줄인다(사용자 요청 2026-12-09).
+  const [showAllowanceDetail, setShowAllowanceDetail] = useState(false);
+  const [showTemplateMatrix, setShowTemplateMatrix] = useState(false);
 
   // 상병(질병/부상) 하선 선원의 급여 — 선원 급여대장 자체에는 들어가지 않지만, 이 선박·이 달에
   // 청구해야 할 상병급여가 있으면 급여대장 말미에 별도 안내로 보여주고 그 자리에서 수정/종결한다.
@@ -681,7 +685,7 @@ export default function CrewPayrollManagementPage() {
               <span>
                 {c.crew_name} ({c.rank_label}) — {c.reason === 'no_contract' ? t('계약이 없습니다') : t('최초 계약이 아직 결재 승인되지 않았습니다')}. {t('수당 등 급여 조건이 확정되지 않았을 수 있습니다.')}
               </span>
-              <Button type="button" size="sm" variant="outline" className="h-6 text-[11px] shrink-0 bg-white" onClick={() => openNewTab(`/contracts?crew=${c.crew_member_id}`, t('계약관리'), true)}>
+              <Button type="button" size="sm" variant="outline" className="h-6 text-[11px] shrink-0 bg-white" onClick={() => openNewTab(`/contract-management?crew=${c.crew_member_id}`, t('계약관리'))}>
                 {t('계약 관리 열기')}
               </Button>
             </div>
@@ -707,7 +711,6 @@ export default function CrewPayrollManagementPage() {
                 <th rowSpan={2} className="text-center p-2 font-medium text-gray-600">Pay Period</th>
                 <th rowSpan={2} className="text-center p-2 font-medium text-gray-600">Days</th>
                 <th colSpan={templateAllowanceOrder.length + 1} className="text-center py-1 text-[10px] font-semibold text-gray-600 bg-gray-100 border-l">Earnings</th>
-                <th colSpan={contractAllowanceOrder.length + 1} className="text-center py-1 text-[10px] font-semibold text-blue-700 bg-blue-50/60 border-l">Allowance</th>
                 <th colSpan={deductionOrder.length + 1} className="text-center py-1 text-[10px] font-semibold text-red-600 bg-red-50/60 border-l">Deductions</th>
                 <th rowSpan={2} className="text-right p-2 font-medium text-gray-600 bg-green-50/60 border-l">Net Pay</th>
                 <th rowSpan={2} className="text-right p-2 font-medium text-gray-600 w-36">Actions</th>
@@ -717,10 +720,6 @@ export default function CrewPayrollManagementPage() {
                   <th key={name} className={`text-right p-2 font-medium text-gray-600 ${i === 0 ? 'border-l' : ''}`}>{name}</th>
                 ))}
                 <th className={`text-right p-2 font-medium text-gray-600 bg-gray-100 ${templateAllowanceOrder.length === 0 ? 'border-l' : ''}`}>GROSS</th>
-                {contractAllowanceOrder.map((name, i) => (
-                  <th key={name} className={`text-right p-2 font-medium text-blue-700 ${i === 0 ? 'border-l' : ''}`}>{name}</th>
-                ))}
-                <th className="text-right p-2 font-medium text-blue-700 bg-blue-50/60">Total Allowance</th>
                 {deductionOrder.map((name, i) => <th key={name} className={`text-right p-2 font-medium text-red-500 ${i === 0 ? 'border-l' : ''}`}>{name}</th>)}
                 <th className="text-right p-2 font-medium text-red-600 bg-red-50/60">DEDUCT</th>
               </tr>
@@ -746,8 +745,6 @@ export default function CrewPayrollManagementPage() {
                   <td className="py-1 px-2 text-center text-gray-500">{p.days_served}/{p.days_in_month}</td>
                   {templateAllowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
                   <td className="py-1 px-2 text-right font-mono font-semibold bg-gray-100" title={buildGrossTitle(p)}>{fmt(rowTotals.gross)}</td>
-                  {contractAllowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
-                  <td className="py-1 px-2 text-right font-mono font-semibold text-blue-700 bg-blue-50/60" title={buildAllowanceTitle(p)}>{fmt(rowTotals.allowance)}</td>
                   {deductionOrder.map((name, i) => renderAmountCell(p, name, true, i === 0))}
                   <td className="py-1 px-2 text-right font-mono font-semibold text-red-600 bg-red-50/60" title={buildDeductTitle(p)}>{fmt(rowTotals.deduction)}</td>
                   <td className="py-1 px-2 text-right font-mono font-bold bg-green-50/60 border-l" title={buildNetTitle(p)}>{fmt(rowTotals.net)}</td>
@@ -770,15 +767,62 @@ export default function CrewPayrollManagementPage() {
                 <td className="py-1 px-2" colSpan={4}>Total ({payslips.length} crew)</td>
                 {templateAllowanceOrder.map((name, i) => <td key={name} className={`py-1 px-2 text-right font-mono ${i === 0 ? 'border-l' : ''}`}>{fmt(sumColumn(p => amountByName(p, name, false)))}</td>)}
                 <td className="py-1 px-2 text-right font-mono bg-gray-100" title={`Sum of GROSS across ${payslips.length} crew`}>{fmt(totalGross)}</td>
-                {contractAllowanceOrder.map((name, i) => <td key={name} className={`py-1 px-2 text-right font-mono text-blue-700 ${i === 0 ? 'border-l' : ''}`}>{fmt(sumColumn(p => amountByName(p, name, false)))}</td>)}
-                <td className="py-1 px-2 text-right font-mono text-blue-700 bg-blue-50/60" title={`Sum of Total Allowance across ${payslips.length} crew`}>{fmt(totalAllowance)}</td>
                 {deductionOrder.map((name, i) => <td key={name} className={`py-1 px-2 text-right font-mono text-red-600 ${i === 0 ? 'border-l' : ''}`}>{fmt(sumColumn(p => amountByName(p, name, true)))}</td>)}
                 <td className="py-1 px-2 text-right font-mono text-red-600 bg-red-50/60" title={`Sum of DEDUCT across ${payslips.length} crew`}>{fmt(totalDeduction)}</td>
-                <td className="py-1 px-2 text-right font-mono bg-green-50/60 border-l" title={`${fmt(totalGross)} (GROSS) + ${fmt(totalAllowance)} (Allowance) − ${fmt(totalDeduction)} (DEDUCT) = ${fmt(totalNet)} (Net Pay)`}>{fmt(totalNet)}</td>
+                <td className="py-1 px-2 text-right font-mono bg-green-50/60 border-l" title={totalAllowance > 0 ? `${fmt(totalGross)} (GROSS) + ${fmt(totalAllowance)} (Allowance, see below) − ${fmt(totalDeduction)} (DEDUCT) = ${fmt(totalNet)} (Net Pay)` : `${fmt(totalGross)} (GROSS) − ${fmt(totalDeduction)} (DEDUCT) = ${fmt(totalNet)} (Net Pay)`}>{fmt(totalNet)}</td>
                 <td className="py-1 px-2" />
               </tr>
             </tfoot>
           </table>
+          {/* 계약별 수당(재고용수당 등)은 급여표(template)에 없는 개념이라 Earnings/GROSS와
+              섞지 않고 별도 섹션으로 분리한다(사용자 요청 2026-12-09) — 기본은 접힌 상태. */}
+          {contractAllowanceOrder.length > 0 && (
+            <div className="border-t">
+              <button
+                type="button"
+                className="w-full flex items-center justify-between px-2 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50/40"
+                onClick={() => setShowAllowanceDetail(v => !v)}
+              >
+                <span className="flex items-center gap-1.5">
+                  {showAllowanceDetail ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  Allowance detail (contract-based, separate from Earnings) — {fmt(totalAllowance)} total
+                </span>
+              </button>
+              {showAllowanceDetail && (
+                <div className="px-2 pb-3">
+                  <div className="rounded-md border border-blue-200 overflow-hidden overflow-x-auto no-scrollbar">
+                    <table className="w-full text-xs whitespace-nowrap">
+                      <thead className="bg-blue-50/60 border-b border-blue-200">
+                        <tr>
+                          <th className="text-left py-1 px-2 font-medium text-blue-700">Rank</th>
+                          <th className="text-left py-1 px-2 font-medium text-blue-700">Name</th>
+                          {contractAllowanceOrder.map(name => <th key={name} className="text-right py-1 px-2 font-medium text-blue-700">{name}</th>)}
+                          <th className="text-right py-1 px-2 font-medium text-blue-700">Total Allowance</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {payslips.filter(p => computeRowTotals(p).allowance > 0).map(p => (
+                          <tr key={p.id} className="border-b border-blue-100">
+                            <td className="py-1 px-2 text-gray-600">{p.rank_code}{p.rank_grade ? `(${p.rank_grade})` : ''}</td>
+                            <td className="py-1 px-2 font-medium">{p.crew_name}</td>
+                            {contractAllowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
+                            <td className="py-1 px-2 text-right font-mono font-semibold text-blue-700" title={buildAllowanceTitle(p)}>{fmt(computeRowTotals(p).allowance)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-blue-50/40 border-t font-semibold">
+                          <td className="py-1 px-2" colSpan={2}>Total</td>
+                          {contractAllowanceOrder.map(name => <td key={name} className="py-1 px-2 text-right font-mono text-blue-700">{fmt(sumColumn(p => amountByName(p, name, false)))}</td>)}
+                          <td className="py-1 px-2 text-right font-mono text-blue-700">{fmt(totalAllowance)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {/* 하선월 후불성 급여 일괄지급은 net_amount에서 빠지므로(급여와는 별도 정산), 상병급여와
               같은 방식으로 이번 회차에 하선한 선원의 정산 대상 금액을 놓치지 않게 안내한다. */}
           {deferredPayoutRows.length > 0 && (
@@ -905,9 +949,22 @@ export default function CrewPayrollManagementPage() {
             </div>
           )}
           {template && (
-            <div className="px-2 py-3 border-t bg-gray-50 space-y-1.5">
-              <p className="text-xs text-gray-500">Salary Template Applied: <span className="text-gray-700 font-medium">{template.name}</span></p>
-              <SalaryTemplateMatrixTable template={template} components={components} ranks={ranks} lang="en" />
+            <div className="border-t bg-gray-50">
+              <button
+                type="button"
+                className="w-full flex items-center justify-between px-2 py-2 text-xs font-medium text-gray-600 hover:bg-gray-100"
+                onClick={() => setShowTemplateMatrix(v => !v)}
+              >
+                <span className="flex items-center gap-1.5">
+                  {showTemplateMatrix ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  Salary Template Applied: <span className="text-gray-700 font-medium">{template.name}</span>
+                </span>
+              </button>
+              {showTemplateMatrix && (
+                <div className="px-2 pb-3 space-y-1.5">
+                  <SalaryTemplateMatrixTable template={template} components={components} ranks={ranks} lang="en" />
+                </div>
+              )}
             </div>
           )}
         </div>
