@@ -1932,7 +1932,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                     ? t('현재 승선 선박: {{ship}}', { ship: [shipContext.shipName, shipContext.ownerName, shipContext.fleetName].filter(Boolean).join(' / ') })
                     : t('현재 승선 중인 선박 없음')}
                 </div>
-                <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1.5" onClick={() => openNewTab(`/contracts?crew=${id}`, t('계약관리'))}>
+                <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1.5" onClick={() => openNewTab(`/contract-management?crew=${id}`, t('계약관리'))}>
                   <Plus className="h-3 w-3" />{t('새 계약 작성')}
                 </Button>
               </div>
@@ -1959,7 +1959,7 @@ export function CrewDetailPanel({ id, onBack, onSaved, embedded = false }: CrewD
                             {c.salary_amount != null && ` · ${c.salary_amount.toLocaleString()} ${c.salary_currency || 'USD'}`}
                           </div>
                         </div>
-                        <Button type="button" size="sm" variant="outline" className="h-7 text-xs shrink-0" onClick={() => openNewTab(`/contracts?crew=${id}&contractId=${c.id}`, t('계약관리'))}>
+                        <Button type="button" size="sm" variant="outline" className="h-7 text-xs shrink-0" onClick={() => openNewTab(`/contract-management?crew=${id}&contractId=${c.id}`, t('계약관리'))}>
                           {t('자세히/수정')}
                         </Button>
                       </CardContent>
