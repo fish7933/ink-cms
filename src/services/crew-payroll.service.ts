@@ -520,7 +520,7 @@ export const crewPayrollService = {
         ? supabase.from('crew_embarkation_records').select('id, embark_date, disembark_date').in('id', embarkationRecordIds)
         : Promise.resolve({ data: [] as { id: string; embark_date: string; disembark_date: string | null }[] }),
     ]);
-    const itemsByPayslip = new Map<string, { category: string; name: string; amount: number; payment_type: string }[]>();
+    const itemsByPayslip = new Map<string, { category: string; source: string; name: string; amount: number; payment_type: string; payment_method: string | null }[]>();
     for (const it of items || []) {
       const arr = itemsByPayslip.get(it.payslip_id) || [];
       arr.push(it);
@@ -536,10 +536,15 @@ export const crewPayrollService = {
       const allowanceByName: Record<string, number> = {};
       const deductionByName: Record<string, number> = {};
       // 후불성 적립/지급(Accrued·Lump Sum) 항목은 별도 "후불성 적립 히스토리" 표에서 다루므로
-      // 급여명세 히스토리(월별 급여대장 형태)에는 항목 열로 노출하지 않는다.
+      // 급여명세 히스토리(월별 급여대장 형태)에는 항목 열로 노출하지 않는다. payment_method=
+      // 'owner_billed'인 계약 수당(재고용수당 등)도 상병수당과 동일한 취급으로 제외한다 —
+      // 이미 net_amount/gross_amount(stored total_allowance 기준) 계산에도 안 들어가 있음.
       for (const item of pItems) {
         if (item.payment_type === 'deferred_accrual' || item.payment_type === 'deferred_payout') continue;
-        if (item.category === 'earning') allowanceByName[item.name] = (allowanceByName[item.name] || 0) + Number(item.amount);
+        if (item.category === 'earning') {
+          if (item.source === 'contract' && item.payment_method === 'owner_billed') continue;
+          allowanceByName[item.name] = (allowanceByName[item.name] || 0) + Number(item.amount);
+        }
         if (item.category === 'deduction') deductionByName[item.name] = (deductionByName[item.name] || 0) + Number(item.amount);
       }
       return {
