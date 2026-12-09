@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { CrewPayslipWithDetails, CrewPayslipItem } from '@/types/crew-payroll';
 import { getSalaryComponents } from '@/lib/salary-store';
 import { allowanceService } from '@/services/allowance.service';
+import { exchangeRateService } from '@/services/exchange-rate.service';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 const ITEM_COLS = 4;
@@ -21,7 +22,7 @@ interface GridGroup { key: string; label: string; items: CrewPayslipItem[] }
 // Same fixed table format as the shore-staff payslip (EmployeePayslipDetailView) — a header
 // row listing item names next to a group label (Base Pay/Allowance/Deduction), amounts below,
 // laid out as a fixed 4-column grid.
-function PayGridTable({ groups, negative, totalLabel, totalValue }: { groups: GridGroup[]; negative?: boolean; totalLabel: string; totalValue: number }) {
+function PayGridTable({ groups, negative, totalLabel, totalValue, daysServed, daysInMonth }: { groups: GridGroup[]; negative?: boolean; totalLabel: string; totalValue: number; daysServed: number; daysInMonth: number }) {
   return (
     <table className="paygrid">
       <tbody>
@@ -35,7 +36,12 @@ function PayGridTable({ groups, negative, totalLabel, totalValue }: { groups: Gr
               </tr>
               <tr>
                 {row.map((item, j) => item ? (
-                  <td key={item.id} className={negative ? 'neg' : ''}>{item.amount === 0 ? '0' : `${negative ? '-' : ''}${fmt(item.amount)}`}</td>
+                  <td key={item.id} className={negative ? 'neg' : ''}>
+                    <div>{item.amount === 0 ? '0' : `${negative ? '-' : ''}${fmt(item.amount)}`}</div>
+                    {item.standard_amount > 0 && (
+                      <div className="calc-note">{fmt(item.standard_amount)} &times; {daysServed}/{daysInMonth}</div>
+                    )}
+                  </td>
                 ) : <td key={j} className="empty" />)}
               </tr>
             </Fragment>
@@ -79,6 +85,17 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
     return () => { cancelled = true; };
   }, []);
 
+  // 실제 지급액(KRW) — 선원 급여는 USD 기준으로 계산되지만 실제 지급/송금은 그 달 등록된
+  // KRW 환율(관리비 청구서와 같은 환율 관리 메뉴/테이블)을 적용한 원화 금액으로 이루어진다
+  // (사용자 요청 2026-12-09 — "실제로 얼마가 지급되었는지 표기").
+  const [krwRate, setKrwRate] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const ym = payslip.period_year_month || payslip.created_at.slice(0, 7);
+    exchangeRateService.getLatestRate('KRW', ym).then(rate => { if (!cancelled) setKrwRate(rate); });
+    return () => { cancelled = true; };
+  }, [payslip.period_year_month, payslip.created_at]);
+
   const baseItems = payslip.items.filter(i => i.source === 'template' && i.category === 'earning' && i.payment_type !== 'deferred_accrual' && i.payment_type !== 'deferred_payout');
   const allowanceItems = payslip.items.filter(i => i.source === 'contract' && i.category === 'earning');
   const deductionItems = payslip.items.filter(i => i.category === 'deduction');
@@ -120,6 +137,7 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
         table.paygrid th.empty, table.paygrid td.empty { background: #fff; border-color: #000; }
         table.paygrid tr.total-row td { background: #e8e8e8; border-color: #000; border-top: 2px solid #000; padding: 0; }
         table.paygrid .total-line { display: flex; justify-content: space-between; padding: 4px 12px; font-weight: 700; font-size: 10.5px; }
+        table.paygrid .calc-note { font-size: 7px; font-weight: 400; color: #333; margin-top: 1px; }
       `}</style>
 
       <div style={{ border: '3px double #000', padding: '14px 16px' }}>
@@ -153,14 +171,14 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
         {paymentGroups.length === 0 ? (
           <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No earning items.</p>
         ) : (
-          <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="Total Earnings" totalValue={payslip.base_amount + payslip.total_allowance} /></BorderedTable>
+          <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="Total Earnings" totalValue={payslip.base_amount + payslip.total_allowance} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
         )}
 
         <div style={{ fontSize: 11, fontWeight: 700, margin: '10px 0 4px', color: '#000', letterSpacing: 0.5 }}>DEDUCTIONS</div>
         {deductionItems.length === 0 ? (
           <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No deduction items.</p>
         ) : (
-          <BorderedTable><PayGridTable groups={[{ key: 'deduction', label: 'Deduction', items: deductionItems }]} negative totalLabel="Total Deductions" totalValue={payslip.total_deduction} /></BorderedTable>
+          <BorderedTable><PayGridTable groups={[{ key: 'deduction', label: 'Deduction', items: deductionItems }]} negative totalLabel="Total Deductions" totalValue={payslip.total_deduction} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
         )}
 
         {legendEntries.length > 0 && (
@@ -169,9 +187,17 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
           </div>
         )}
 
-        <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', border: '2px solid #000', background: '#e8e8e8' }}>
-          <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>NET PAY</span>
-          <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(payslip.net_amount)} {payslip.currency}</span>
+        <div style={{ marginTop: 8, border: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>NET PAY</span>
+            <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(payslip.net_amount)} {payslip.currency}</span>
+          </div>
+          {payslip.currency === 'USD' && krwRate && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
+              <span>Actual Payout (KRW) @ {fmt(krwRate)} KRW/USD</span>
+              <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(payslip.net_amount * krwRate))} KRW</span>
+            </div>
+          )}
         </div>
 
         {deferredItems.length > 0 && (

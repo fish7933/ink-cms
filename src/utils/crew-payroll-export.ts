@@ -1,7 +1,8 @@
 import * as XLSX from 'xlsx-js-style';
 import JSZip from 'jszip';
-import type { CrewPayrollLedgerData, CrewPayslipWithDetails } from '@/types/crew-payroll';
+import type { CrewPayrollLedgerData, CrewPayslipWithDetails, CrewPayslipItem } from '@/types/crew-payroll';
 import type { TemplateMatrix } from '@/lib/salary-template-matrix';
+import { exchangeRateService } from '@/services/exchange-rate.service';
 
 // 직원 급여대장(employee-payroll-ledger-export.ts)과 같은 톤 — 옅은 회색 배경 + 공제 항목만
 // 빨간 글자로 구분.
@@ -196,9 +197,16 @@ const formalBorder = (opts: { thickTop?: boolean; thickBottom?: boolean } = {}) 
   right: { style: 'thin', color: { rgb: '000000' } },
 });
 
+// 각 급여 항목이 어떻게 그 금액으로 계산됐는지(일할계산 근거) — 화면(CrewPayslipDetailView)과
+// 동일하게 "기준액 × 승선일수/월일수" 형태로 보여준다(사용자 요청 2026-12-09).
+function itemBasisSuffix(item: CrewPayslipItem, daysServed: number, daysInMonth: number): string {
+  if (!item.standard_amount || item.standard_amount <= 0) return '';
+  return ` [${item.standard_amount.toLocaleString('en-US')} x ${daysServed}/${daysInMonth}]`;
+}
+
 // 선원 개인 급여명세서 — 프린트용 CrewPayslipDetailView와 동일한 구성(항목 순서/후불성
 // 적립 표/설명 각주/계산 안내문/서명란)을 그대로 시트로 옮긴다.
-function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string): XLSX.WorkSheet {
+function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string, krwRate: number | null): XLSX.WorkSheet {
   const baseItems = payslip.items.filter(i => i.source === 'template' && i.category === 'earning' && i.payment_type !== 'deferred_accrual' && i.payment_type !== 'deferred_payout');
   const allowanceItems = payslip.items.filter(i => i.source === 'contract' && i.category === 'earning');
   const deductionItems = payslip.items.filter(i => i.category === 'deduction');
@@ -249,7 +257,7 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
   }
   [...baseItems.map(i => ({ item: i, type: 'Base Pay' })), ...allowanceItems.map(i => ({ item: i, type: 'Allowance' }))].forEach(({ item, type }) => {
     aoa.push([
-      cell(item.name + (item.payment_method === 'owner_billed' ? ' (Owner Billed)' : ''), { font: { sz: BASE_SZ }, border: formalBorder() }),
+      cell(item.name + (item.payment_method === 'owner_billed' ? ' (Owner Billed)' : '') + itemBasisSuffix(item, payslip.days_served, payslip.days_in_month), { font: { sz: BASE_SZ }, border: formalBorder() }),
       cell('', { border: formalBorder() }),
       cell(type, { font: { sz: BASE_SZ }, alignment: { horizontal: 'center' }, border: formalBorder() }),
       cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
@@ -269,7 +277,7 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
   } else {
     deductionItems.forEach(item => {
       aoa.push([
-        cell(item.name, { font: { sz: BASE_SZ }, border: formalBorder() }),
+        cell(item.name + itemBasisSuffix(item, payslip.days_served, payslip.days_in_month), { font: { sz: BASE_SZ }, border: formalBorder() }),
         cell('', { border: formalBorder() }),
         cell('Deduction', { font: { sz: BASE_SZ }, alignment: { horizontal: 'center' }, border: formalBorder() }),
         cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
@@ -291,11 +299,19 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
   }
 
   aoa.push([
-    cell('NET PAY', { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-    cell(`${payslip.net_amount.toLocaleString('en-US')} ${payslip.currency}`, { font: { bold: true, sz: 12 }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+    cell('NET PAY', { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: payslip.currency !== 'USD' || !krwRate }) }),
+    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: payslip.currency !== 'USD' || !krwRate }) }),
+    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: payslip.currency !== 'USD' || !krwRate }) }),
+    cell(`${payslip.net_amount.toLocaleString('en-US')} ${payslip.currency}`, { font: { bold: true, sz: 12 }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: payslip.currency !== 'USD' || !krwRate }) }),
   ]);
+  if (payslip.currency === 'USD' && krwRate) {
+    aoa.push([
+      cell(`Actual Payout (KRW) @ ${krwRate.toLocaleString('en-US')} KRW/USD`, { font: { sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: true }) }),
+      cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: true }) }),
+      cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: true }) }),
+      cell(`${Math.round(payslip.net_amount * krwRate).toLocaleString('en-US')} KRW`, { font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: true }) }),
+    ]);
+  }
 
   if (deferredItems.length > 0) {
     aoa.push(blankRow());
@@ -365,12 +381,13 @@ export function buildCrewPayrollLedgerWorkbook(ledger: CrewPayrollLedgerData): X
 }
 
 // 선박 단위 다운로드용 — 첫 시트는 급여대장, 이어서 승선 중인 선원 각자의 급여명세서를 시트로 추가한다.
-export function buildCrewPayrollFullWorkbook(ledger: CrewPayrollLedgerData, payslips: CrewPayslipWithDetails[]): XLSX.WorkBook {
+// krwRate는 호출부에서 그 달 환율 관리 값을 미리 조회해 넘긴다(이 함수는 순수 함수로 유지).
+export function buildCrewPayrollFullWorkbook(ledger: CrewPayrollLedgerData, payslips: CrewPayslipWithDetails[], krwRate: number | null = null): XLSX.WorkBook {
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, buildLedgerWorksheet(ledger), `${ledger.period.year_month} Ledger`.slice(0, 31));
   payslips.forEach((p, idx) => {
     const sheetName = `${idx + 1}_${p.crew_name || 'Crew'}`.replace(/[[\]*/\\?:]/g, '').slice(0, 31);
-    XLSX.utils.book_append_sheet(workbook, buildPayslipWorksheet(p, ledger.ship_name), sheetName);
+    XLSX.utils.book_append_sheet(workbook, buildPayslipWorksheet(p, ledger.ship_name, krwRate), sheetName);
   });
   return workbook;
 }
@@ -416,7 +433,8 @@ async function writeWorkbookToFile(workbook: XLSX.WorkBook, fileName: string): P
 
 // 급여대장 시트 + 선원별 급여명세서 시트를 하나의 엑셀로 내려받는다.
 export async function exportCrewPayrollLedgerToExcel(ledger: CrewPayrollLedgerData, payslips: CrewPayslipWithDetails[]): Promise<void> {
-  const workbook = buildCrewPayrollFullWorkbook(ledger, payslips);
+  const krwRate = await exchangeRateService.getLatestRate('KRW', ledger.period.year_month);
+  const workbook = buildCrewPayrollFullWorkbook(ledger, payslips, krwRate);
   const fileName = `${ledger.ship_name}_${ledger.period.year_month}_Payroll.xlsx`;
   await writeWorkbookToFile(workbook, fileName);
 }

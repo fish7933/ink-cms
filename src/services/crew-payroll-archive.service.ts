@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import * as XLSX from 'xlsx-js-style';
 import { crewPayrollService } from '@/services/crew-payroll.service';
 import { buildCrewPayrollFullWorkbook, applyPrintFit } from '@/utils/crew-payroll-export';
+import { exchangeRateService } from '@/services/exchange-rate.service';
 
 interface SaveFilePickerWindow extends Window {
   showSaveFilePicker?: (options: {
@@ -49,6 +50,7 @@ export const crewPayrollArchiveService = {
     const zip = new JSZip();
     let includedCount = 0;
     let skippedCount = 0;
+    const krwRate = await exchangeRateService.getLatestRate('KRW', yearMonth);
 
     for (const ship of ships) {
       if (!ship.period_id) { skippedCount++; continue; }
@@ -57,7 +59,7 @@ export const crewPayrollArchiveService = {
         crewPayrollService.getPayslipsForPeriod(ship.period_id),
       ]);
       if (!ledger || ledger.rows.length === 0) { skippedCount++; continue; }
-      const workbook = buildCrewPayrollFullWorkbook(ledger, payslips);
+      const workbook = buildCrewPayrollFullWorkbook(ledger, payslips, krwRate);
       const rawBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
       const buffer = await applyPrintFit(rawBuffer, workbook.SheetNames.length);
       const fileName = `${ship.ship_name}_${yearMonth}_Payroll.xlsx`.replace(/[/\\?%*:|"<>]/g, '');
