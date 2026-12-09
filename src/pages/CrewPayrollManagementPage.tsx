@@ -888,6 +888,7 @@ export default function CrewPayrollManagementPage() {
                       <th className="text-right py-1 px-2 font-medium text-red-700">This Month Amount</th>
                       <th className="text-center py-1 px-2 font-medium text-red-700 w-56">Close Case</th>
                       <th className="text-center py-1 px-2 font-medium text-red-700 w-16">Monthly</th>
+                      <th className="text-center py-1 px-2 font-medium text-red-700 w-16">Statement</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -933,6 +934,11 @@ export default function CrewPayrollManagementPage() {
                         <td className="py-1 px-2 text-center">
                           <Button size="sm" variant="ghost" className="h-6 w-6 p-0" title="Monthly breakdown" onClick={() => openSickPayRowHistory(row)}>
                             <History className="w-3.5 h-3.5 text-muted-foreground" />
+                          </Button>
+                        </td>
+                        <td className="py-1 px-2 text-center">
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" title="Print sick pay statement" onClick={() => window.open(`/print/sick-pay-statement/${row.id}/${yearMonth}`, '_blank')}>
+                            <Printer className="w-3.5 h-3.5 text-muted-foreground" />
                           </Button>
                         </td>
                       </tr>

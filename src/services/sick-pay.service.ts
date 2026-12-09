@@ -84,6 +84,14 @@ async function attachDetails(records: CrewSickPayRecord[]): Promise<CrewSickPayR
 }
 
 export const sickPayService = {
+  // 상병급여 내역서(인쇄용) 등에서 케이스 1건의 상세(하선일/귀국일/월 기준액 등)가 필요할 때.
+  async getRecordById(id: string): Promise<CrewSickPayRecordWithDetails | null> {
+    const { data, error } = await supabase.from('crew_sick_pay_records').select('*').eq('id', id).maybeSingle();
+    if (error || !data) return null;
+    const [withDetails] = await attachDetails([data]);
+    return withDetails || null;
+  },
+
   // 상병 하선 등록 — 귀국일(return_date)까지는 정상 급여가 지급되므로, 상병급여 청구
   // 시작일은 하선일이 아니라 귀국일 다음날부터다. 귀국일이 없으면(드묾) 하선일을 대신 쓴다.
   async createSickPayRecord(input: {
