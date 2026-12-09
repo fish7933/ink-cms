@@ -186,8 +186,15 @@ function buildLedgerWorksheet(ledger: CrewPayrollLedgerData): XLSX.WorkSheet {
   return worksheet;
 }
 
-const DEFERRED_HEADER = { bg: 'F5EDD0', fg: '7A6110' };
-const DEFERRED_BORDER = 'D9C58A';
+// 개인 급여명세서는 공식 문서 느낌(흑백, 굵은 테두리)으로 — 인쇄 화면(CrewPayslipDetailView)과
+// 동일한 디자인을 쓴다(사용자 요청 2026-12-09, "정부 기관 문서 같은 느낌으로 딱딱하게").
+const FORMAL_FILL = 'E8E8E8';
+const formalBorder = (opts: { thickTop?: boolean; thickBottom?: boolean } = {}) => ({
+  top: { style: opts.thickTop ? 'medium' : 'thin', color: { rgb: '000000' } },
+  bottom: { style: opts.thickBottom ? 'medium' : 'thin', color: { rgb: '000000' } },
+  left: { style: 'thin', color: { rgb: '000000' } },
+  right: { style: 'thin', color: { rgb: '000000' } },
+});
 
 // 선원 개인 급여명세서 — 프린트용 CrewPayslipDetailView와 동일한 구성(항목 순서/후불성
 // 적립 표/설명 각주/계산 안내문/서명란)을 그대로 시트로 옮긴다.
@@ -215,13 +222,13 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
   }
 
   const aoa: ReturnType<typeof cell>[][] = [];
-  const titleStyle = { font: { bold: true, sz: 13 }, alignment: { horizontal: 'center' as const } };
-  const labelStyle = { font: { sz: BASE_SZ, color: { rgb: '777777' } } };
-  const valueStyle = { font: { sz: BASE_SZ, bold: true } };
+  const titleStyle = { font: { bold: true, sz: 14 }, alignment: { horizontal: 'center' as const } };
+  const labelStyle = { font: { sz: BASE_SZ, bold: true }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder() };
+  const valueStyle = { font: { sz: BASE_SZ, bold: true }, border: formalBorder() };
   const blankRow = () => [cell('', {}), cell('', {}), cell('', {}), cell('', {})];
 
   aoa.push([cell('CREW PAYSLIP', titleStyle), cell('', {}), cell('', {}), cell('', {})]);
-  aoa.push([cell(payslip.period_year_month || payslip.created_at.slice(0, 7), { alignment: { horizontal: 'center' }, font: { sz: BASE_SZ, color: { rgb: '777777' } } }), cell('', {}), cell('', {}), cell('', {})]);
+  aoa.push([cell('OFFICIAL STATEMENT OF WAGES  ·  ' + (payslip.period_year_month || payslip.created_at.slice(0, 7)), { alignment: { horizontal: 'center' }, font: { sz: BASE_SZ }, border: formalBorder({ thickBottom: true }) }), cell('', { border: formalBorder({ thickBottom: true }) }), cell('', { border: formalBorder({ thickBottom: true }) }), cell('', { border: formalBorder({ thickBottom: true }) })]);
   aoa.push(blankRow());
 
   aoa.push([cell('Rank', labelStyle), cell(`${payslip.rank_code || payslip.rank_name}${payslip.rank_grade ? `(${payslip.rank_grade})` : ''}`, valueStyle), cell('Name', labelStyle), cell(payslip.crew_name, valueStyle)]);
@@ -229,106 +236,106 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
   aoa.push([cell('Pay Period', labelStyle), cell(`${payslip.period_start_date} ~ ${payslip.period_end_date}`, valueStyle), cell('Days Served', labelStyle), cell(`${payslip.days_served} / ${payslip.days_in_month} days (${ratio}%)`, valueStyle)]);
   aoa.push(blankRow());
 
-  const sectionHeader = (label: string, deduction?: boolean) => [
-    cell(label, { font: { bold: true, sz: BASE_SZ, color: { rgb: deduction ? DEDUCTION_HEADER.fg : HEADER.fg } }, fill: { fgColor: { rgb: deduction ? DEDUCTION_HEADER.bg : HEADER.bg } }, border: border({ thickTop: true, thickBottom: true }) }),
-    cell('', { fill: { fgColor: { rgb: deduction ? DEDUCTION_HEADER.bg : HEADER.bg } }, border: border({ thickTop: true, thickBottom: true }) }),
-    cell('Type', { font: { bold: true, sz: BASE_SZ, color: { rgb: deduction ? DEDUCTION_HEADER.fg : HEADER.fg } }, fill: { fgColor: { rgb: deduction ? DEDUCTION_HEADER.bg : HEADER.bg } }, alignment: { horizontal: 'center' }, border: border({ thickTop: true, thickBottom: true }) }),
-    cell('Amount', { font: { bold: true, sz: BASE_SZ, color: { rgb: deduction ? DEDUCTION_HEADER.fg : HEADER.fg } }, fill: { fgColor: { rgb: deduction ? DEDUCTION_HEADER.bg : HEADER.bg } }, alignment: { horizontal: 'right' }, border: border({ thickTop: true, thickBottom: true }) }),
+  const sectionHeader = (label: string) => [
+    cell(label, { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+    cell('Type', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'center' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+    cell('Amount', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'right' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
   ];
 
   aoa.push(sectionHeader('EARNINGS'));
   if (baseItems.length === 0 && allowanceItems.length === 0) {
-    aoa.push([cell('No earning items.', { font: { sz: BASE_SZ, color: { rgb: '999999' } }, border: border() }), cell('', { border: border() }), cell('', { border: border() }), cell('', { border: border() })]);
+    aoa.push([cell('No earning items.', { font: { sz: BASE_SZ }, border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() })]);
   }
   [...baseItems.map(i => ({ item: i, type: 'Base Pay' })), ...allowanceItems.map(i => ({ item: i, type: 'Allowance' }))].forEach(({ item, type }) => {
     aoa.push([
-      cell(item.name + (item.payment_method === 'owner_billed' ? ' (Owner Billed)' : ''), { font: { sz: BASE_SZ }, border: border() }),
-      cell('', { border: border() }),
-      cell(type, { font: { sz: BASE_SZ }, alignment: { horizontal: 'center' }, border: border() }),
-      cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: border() }),
+      cell(item.name + (item.payment_method === 'owner_billed' ? ' (Owner Billed)' : ''), { font: { sz: BASE_SZ }, border: formalBorder() }),
+      cell('', { border: formalBorder() }),
+      cell(type, { font: { sz: BASE_SZ }, alignment: { horizontal: 'center' }, border: formalBorder() }),
+      cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
     ]);
   });
   aoa.push([
-    cell('Total Earnings', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
-    cell('', { fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
-    cell('', { fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
-    cell(payslip.base_amount + payslip.total_allowance, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
+    cell('Total Earnings', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+    cell(payslip.base_amount + payslip.total_allowance, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
   ]);
   aoa.push([cell('', {}), cell('', {}), cell('', {}), cell('', {})]);
 
-  aoa.push(sectionHeader('DEDUCTIONS', true));
+  aoa.push(sectionHeader('DEDUCTIONS'));
   if (deductionItems.length === 0) {
-    aoa.push([cell('No deduction items.', { font: { sz: BASE_SZ, color: { rgb: '999999' } }, border: border() }), cell('', { border: border() }), cell('', { border: border() }), cell('', { border: border() })]);
+    aoa.push([cell('No deduction items.', { font: { sz: BASE_SZ }, border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() })]);
   } else {
     deductionItems.forEach(item => {
       aoa.push([
-        cell(item.name, { font: { sz: BASE_SZ }, border: border() }),
-        cell('', { border: border() }),
-        cell('Deduction', { font: { sz: BASE_SZ, color: { rgb: DEDUCTION_HEADER.fg } }, alignment: { horizontal: 'center' }, border: border() }),
-        cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ, color: { rgb: DEDUCTION_HEADER.fg } }, alignment: { horizontal: 'right' }, border: border() }),
+        cell(item.name, { font: { sz: BASE_SZ }, border: formalBorder() }),
+        cell('', { border: formalBorder() }),
+        cell('Deduction', { font: { sz: BASE_SZ }, alignment: { horizontal: 'center' }, border: formalBorder() }),
+        cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
       ]);
     });
   }
   aoa.push([
-    cell('Total Deductions', { font: { bold: true, sz: BASE_SZ, color: { rgb: DEDUCTION_HEADER.fg } }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
-    cell('', { fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
-    cell('', { fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
-    cell(payslip.total_deduction, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ, color: { rgb: DEDUCTION_HEADER.fg } }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: TOTAL_ROW_BG } }, border: border({ thickTop: true }) }),
+    cell('Total Deductions', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+    cell(payslip.total_deduction, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
   ]);
   aoa.push([cell('', {}), cell('', {}), cell('', {}), cell('', {})]);
 
   if (legendEntries.length > 0) {
     const legendText = legendEntries.map(([name, desc]) => `${name}: ${desc}`).join('  ·  ');
-    aoa.push([cell(legendText, { font: { sz: 8, color: { rgb: '999999' } } }), cell('', {}), cell('', {}), cell('', {})]);
+    aoa.push([cell(legendText, { font: { sz: 8 } }), cell('', {}), cell('', {}), cell('', {})]);
     aoa.push(blankRow());
   }
 
   aoa.push([
-    cell('NET PAY', { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border({ thickTop: true, thickBottom: true }) }),
-    cell('', { fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border({ thickTop: true, thickBottom: true }) }),
-    cell('', { fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border({ thickTop: true, thickBottom: true }) }),
-    cell(`${payslip.net_amount.toLocaleString('en-US')} ${payslip.currency}`, { font: { bold: true, sz: 12 }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: RESULT_HEADER.bg } }, border: border({ thickTop: true, thickBottom: true }) }),
+    cell('NET PAY', { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+    cell(`${payslip.net_amount.toLocaleString('en-US')} ${payslip.currency}`, { font: { bold: true, sz: 12 }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
   ]);
 
   if (deferredItems.length > 0) {
     aoa.push(blankRow());
-    aoa.push([cell('Deferred Pay (Settled Separately, Not Included in Net Pay)', { font: { bold: true, sz: BASE_SZ, color: { rgb: '333333' } } }), cell('', {}), cell('', {}), cell('', {})]);
+    aoa.push([cell('Deferred Pay (Settled Separately, Not Included in Net Pay)', { font: { bold: true, sz: BASE_SZ } }), cell('', {}), cell('', {}), cell('', {})]);
     aoa.push([
-      cell('Item', { font: { bold: true, sz: BASE_SZ, color: { rgb: DEFERRED_HEADER.fg } }, fill: { fgColor: { rgb: DEFERRED_HEADER.bg } }, border: border({ thickTop: true, thickBottom: true }) }),
-      cell('', { fill: { fgColor: { rgb: DEFERRED_HEADER.bg } }, border: border({ thickTop: true, thickBottom: true }) }),
-      cell('Accrued This Month', { font: { bold: true, sz: BASE_SZ, color: { rgb: DEFERRED_HEADER.fg } }, fill: { fgColor: { rgb: DEFERRED_HEADER.bg } }, alignment: { horizontal: 'right' }, border: border({ thickTop: true, thickBottom: true }) }),
-      cell('Total Accrued to Date', { font: { bold: true, sz: BASE_SZ, color: { rgb: DEFERRED_HEADER.fg } }, fill: { fgColor: { rgb: DEFERRED_HEADER.bg } }, alignment: { horizontal: 'right' }, border: border({ thickTop: true, thickBottom: true }) }),
+      cell('Item', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+      cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+      cell('Accrued This Month', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'right' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+      cell('Total Accrued to Date', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'right' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
     ]);
     deferredItems.forEach(item => {
       aoa.push([
-        cell(item.name, { font: { sz: BASE_SZ }, border: { ...border(), top: { style: 'thin', color: { rgb: DEFERRED_BORDER } } } }),
-        cell('', { border: { ...border(), top: { style: 'thin', color: { rgb: DEFERRED_BORDER } } } }),
-        cell(item.payment_type === 'deferred_payout' ? '-' : item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: { ...border(), top: { style: 'thin', color: { rgb: DEFERRED_BORDER } } } }),
-        cell(item.accrued_to_date ?? item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ, bold: true }, alignment: { horizontal: 'right' }, border: { ...border(), top: { style: 'thin', color: { rgb: DEFERRED_BORDER } } } }),
+        cell(item.name, { font: { sz: BASE_SZ }, border: formalBorder() }),
+        cell('', { border: formalBorder() }),
+        cell(item.payment_type === 'deferred_payout' ? '-' : item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
+        cell(item.accrued_to_date ?? item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ, bold: true }, alignment: { horizontal: 'right' }, border: formalBorder() }),
       ]);
     });
   }
 
   aoa.push(blankRow());
-  aoa.push([cell('Calculation Notes', { font: { bold: true, sz: BASE_SZ, color: { rgb: '333333' } } }), cell('', {}), cell('', {}), cell('', {})]);
+  aoa.push([cell('Calculation Notes', { font: { bold: true, sz: BASE_SZ } }), cell('', {}), cell('', {}), cell('', {})]);
   aoa.push([cell(
     `Base pay, allowances and deductions are pro-rated based on the vessel's salary template and the crew member's contract terms, for the actual period served this month (${payslip.period_start_date} ~ ${payslip.period_end_date}, ${payslip.days_served}/${payslip.days_in_month} days).`,
-    { font: { sz: 8, color: { rgb: '666666' } } }
+    { font: { sz: 8 } }
   ), cell('', {}), cell('', {}), cell('', {})]);
   aoa.push([cell(
     'Allowances marked "(Owner Billed)" are billed separately to the shipowner rather than paid by the vessel/company, and are excluded from Net Pay.',
-    { font: { sz: 8, color: { rgb: '666666' } } }
+    { font: { sz: 8 } }
   ), cell('', {}), cell('', {}), cell('', {})]);
   if (deferredItems.length > 0) {
     aoa.push([cell(
       'Deferred (leave-type) pay items accrue monthly but are withheld from Net Pay every month (see "Deferred Pay" above) and settled separately from regular salary, not as part of this payslip.',
-      { font: { sz: 8, color: { rgb: '666666' } } }
+      { font: { sz: 8 } }
     ), cell('', {}), cell('', {}), cell('', {})]);
   }
 
   if (payslip.memo) {
     aoa.push([cell('', {}), cell('', {}), cell('', {}), cell('', {})]);
-    aoa.push([cell(`Remarks: ${payslip.memo}`, { font: { sz: BASE_SZ, color: { rgb: '555555' } } }), cell('', {}), cell('', {}), cell('', {})]);
+    aoa.push([cell(`Remarks: ${payslip.memo}`, { font: { sz: BASE_SZ } }), cell('', {}), cell('', {}), cell('', {})]);
   }
 
   aoa.push([cell('', {}), cell('', {}), cell('', {}), cell('', {})]);

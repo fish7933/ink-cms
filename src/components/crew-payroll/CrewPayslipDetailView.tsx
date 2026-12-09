@@ -112,110 +112,121 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
     <div style={{ fontFamily: "Pretendard, 'Segoe UI', sans-serif", color: '#222' }}>
       <style>{`
         table.paygrid { border-collapse: collapse; width: 100%; table-layout: fixed; }
-        table.paygrid th, table.paygrid td { border: 1px solid #ccc; padding: 3px 4px; font-size: 10px; line-height: 1.3; text-align: center; }
-        table.paygrid th { font-weight: 500; color: #444; background: #fafafa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        table.paygrid th.group-label { width: 50px; color: #222; font-weight: 600; background: #f0f0f0; }
-        table.paygrid td { font-variant-numeric: tabular-nums; color: #222; }
-        table.paygrid td.neg { color: #a33; }
-        table.paygrid th.empty, table.paygrid td.empty { background: #fdfdfd; border-color: #e5e5e5; }
-        table.paygrid tr.total-row td { background: #f7f7f7; border-color: #999; border-top: 2px solid #888; padding: 0; }
-        table.paygrid .total-line { display: flex; justify-content: space-between; padding: 4px 12px; font-weight: 600; font-size: 10.5px; }
+        table.paygrid th, table.paygrid td { border: 1px solid #000; padding: 3px 4px; font-size: 10px; line-height: 1.3; text-align: center; }
+        table.paygrid th { font-weight: 600; color: #000; background: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        table.paygrid th.group-label { width: 50px; color: #000; font-weight: 700; background: #e8e8e8; }
+        table.paygrid td { font-variant-numeric: tabular-nums; color: #000; }
+        table.paygrid td.neg { color: #000; }
+        table.paygrid th.empty, table.paygrid td.empty { background: #fff; border-color: #000; }
+        table.paygrid tr.total-row td { background: #e8e8e8; border-color: #000; border-top: 2px solid #000; padding: 0; }
+        table.paygrid .total-line { display: flex; justify-content: space-between; padding: 4px 12px; font-weight: 700; font-size: 10.5px; }
       `}</style>
 
-      {showTitle && (
-        <div style={{ textAlign: 'center', margin: '0 0 12px' }}>
-          <div style={{ fontSize: 15, fontWeight: 600, letterSpacing: 2 }}>C R E W   P A Y S L I P</div>
-          <div style={{ fontSize: 10.5, color: '#777', marginTop: 2 }}>{payslip.period_year_month || payslip.created_at.slice(0, 7)}</div>
-        </div>
-      )}
-
-      <div style={{ border: '1px solid #999', padding: '6px 12px', marginBottom: 10, fontSize: 11 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '1.5px 0' }}>
-          <span><span style={{ color: '#777' }}>Rank</span>&nbsp;&nbsp;{payslip.rank_code || payslip.rank_name}{payslip.rank_grade ? `(${payslip.rank_grade})` : ''}</span>
-          <span><span style={{ color: '#777' }}>Name</span>&nbsp;&nbsp;{payslip.crew_name}</span>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '1.5px 0' }}>
-          <span><span style={{ color: '#777' }}>Vessel</span>&nbsp;&nbsp;{shipName || '-'}</span>
-          <span><span style={{ color: '#777' }}>Nationality</span>&nbsp;&nbsp;{payslip.nationality || '-'}</span>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '1.5px 0' }}>
-          <span><span style={{ color: '#777' }}>Pay Period</span>&nbsp;&nbsp;{payslip.period_start_date} ~ {payslip.period_end_date}</span>
-          <span><span style={{ color: '#777' }}>Days Served</span>&nbsp;&nbsp;{payslip.days_served} / {payslip.days_in_month} days ({ratio}%)</span>
-        </div>
-      </div>
-
-      <div style={{ fontSize: 11, fontWeight: 600, margin: '0 0 4px', color: '#333' }}>Earnings</div>
-      {paymentGroups.length === 0 ? (
-        <p style={{ fontSize: 10.5, color: '#999', textAlign: 'center', padding: '4px 0' }}>No earning items.</p>
-      ) : (
-        <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="Total Earnings" totalValue={payslip.base_amount + payslip.total_allowance} /></BorderedTable>
-      )}
-
-      <div style={{ fontSize: 11, fontWeight: 600, margin: '10px 0 4px', color: '#333' }}>Deductions</div>
-      {deductionItems.length === 0 ? (
-        <p style={{ fontSize: 10.5, color: '#999', textAlign: 'center', padding: '4px 0' }}>No deduction items.</p>
-      ) : (
-        <BorderedTable><PayGridTable groups={[{ key: 'deduction', label: 'Deduction', items: deductionItems }]} negative totalLabel="Total Deductions" totalValue={payslip.total_deduction} /></BorderedTable>
-      )}
-
-      {legendEntries.length > 0 && (
-        <div style={{ marginTop: 4, fontSize: 8.5, color: '#999', lineHeight: 1.4 }}>
-          {legendEntries.map(([name, desc]) => `${name}: ${desc}`).join('  ·  ')}
-        </div>
-      )}
-
-      <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 12px', border: '1px solid #999', borderTop: '2px solid #888', background: '#f7f7f7' }}>
-        <span style={{ fontWeight: 600, fontSize: 11.5 }}>Net Pay</span>
-        <span style={{ fontWeight: 700, fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>{fmt(payslip.net_amount)} {payslip.currency}</span>
-      </div>
-
-      {deferredItems.length > 0 && (
-        <div style={{ marginTop: 10 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, margin: '0 0 4px', color: '#333' }}>Deferred Pay (Settled Separately, Not Included in Net Pay)</div>
-          <div style={{ border: '1px solid #d9c58a', background: '#fffbea' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10 }}>
-              <thead>
-                <tr style={{ background: '#f5edd0' }}>
-                  <th style={{ textAlign: 'left', padding: '3px 8px', fontWeight: 600, color: '#7a6110' }}>Item</th>
-                  <th style={{ textAlign: 'right', padding: '3px 8px', fontWeight: 600, color: '#7a6110' }}>Accrued This Month</th>
-                  <th style={{ textAlign: 'right', padding: '3px 8px', fontWeight: 600, color: '#7a6110' }}>Total Accrued to Date</th>
-                </tr>
-              </thead>
-              <tbody>
-                {deferredItems.map(item => (
-                  <tr key={item.id}>
-                    <td style={{ padding: '3px 8px', borderTop: '1px solid #e6dba8' }}>{item.name}</td>
-                    <td style={{ padding: '3px 8px', textAlign: 'right', borderTop: '1px solid #e6dba8', fontVariantNumeric: 'tabular-nums' }}>{item.payment_type === 'deferred_payout' ? '-' : fmt(item.amount)}</td>
-                    <td style={{ padding: '3px 8px', textAlign: 'right', borderTop: '1px solid #e6dba8', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{fmt(item.accrued_to_date ?? item.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <div style={{ border: '3px double #000', padding: '14px 16px' }}>
+        {showTitle && (
+          <div style={{ textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: 10, marginBottom: 10 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: 4 }}>C R E W   P A Y S L I P</div>
+            <div style={{ fontSize: 10, color: '#000', marginTop: 3, letterSpacing: 1 }}>
+              OFFICIAL STATEMENT OF WAGES &nbsp;·&nbsp; {payslip.period_year_month || payslip.created_at.slice(0, 7)}
+            </div>
           </div>
-        </div>
-      )}
-
-      <div style={{ marginTop: 10, fontSize: 9.5, color: '#666', lineHeight: 1.55, border: '1px solid #ddd', padding: '6px 12px' }}>
-        <div style={{ fontWeight: 600, color: '#333', marginBottom: 1 }}>Calculation Notes</div>
-        <div>Base pay, allowances and deductions are pro-rated based on the vessel&apos;s salary template and the crew member&apos;s contract terms, for the actual period served this month ({payslip.period_start_date} ~ {payslip.period_end_date}, {payslip.days_served}/{payslip.days_in_month} days).</div>
-        <div>Allowances marked &quot;(Owner Billed)&quot; are billed separately to the shipowner rather than paid by the vessel/company, and are excluded from Net Pay.</div>
-        {deferredItems.length > 0 && (
-          <div>Deferred (leave-type) pay items accrue monthly but are withheld from Net Pay every month (see &quot;Deferred Pay&quot; above) and settled separately from regular salary, not as part of this payslip.</div>
         )}
-      </div>
 
-      {payslip.memo && (
-        <div style={{ marginTop: 8, fontSize: 10.5, color: '#555' }}><span style={{ color: '#777' }}>Remarks</span>&nbsp;&nbsp;{payslip.memo}</div>
-      )}
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11, marginBottom: 10 }}>
+          <tbody>
+            {[
+              ['Rank', `${payslip.rank_code || payslip.rank_name}${payslip.rank_grade ? `(${payslip.rank_grade})` : ''}`, 'Name', payslip.crew_name],
+              ['Vessel', shipName || '-', 'Nationality', payslip.nationality || '-'],
+              ['Pay Period', `${payslip.period_start_date} ~ ${payslip.period_end_date}`, 'Days Served', `${payslip.days_served} / ${payslip.days_in_month} days (${ratio}%)`],
+            ].map((row, i) => (
+              <tr key={i}>
+                <td style={{ border: '1px solid #000', background: '#e8e8e8', padding: '3px 8px', fontWeight: 600, width: '15%' }}>{row[0]}</td>
+                <td style={{ border: '1px solid #000', padding: '3px 8px', fontWeight: 700, width: '35%' }}>{row[1]}</td>
+                <td style={{ border: '1px solid #000', background: '#e8e8e8', padding: '3px 8px', fontWeight: 600, width: '15%' }}>{row[2]}</td>
+                <td style={{ border: '1px solid #000', padding: '3px 8px', fontWeight: 700, width: '35%' }}>{row[3]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
 
-      <div style={{ marginTop: 28, display: 'flex', justifyContent: 'flex-end', gap: 32, fontSize: 10.5 }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ borderBottom: '1px solid #999', width: 160, height: 22 }} />
-          <div style={{ color: '#777', marginTop: 3 }}>Crew Signature</div>
+        <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>EARNINGS</div>
+        {paymentGroups.length === 0 ? (
+          <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No earning items.</p>
+        ) : (
+          <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="Total Earnings" totalValue={payslip.base_amount + payslip.total_allowance} /></BorderedTable>
+        )}
+
+        <div style={{ fontSize: 11, fontWeight: 700, margin: '10px 0 4px', color: '#000', letterSpacing: 0.5 }}>DEDUCTIONS</div>
+        {deductionItems.length === 0 ? (
+          <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No deduction items.</p>
+        ) : (
+          <BorderedTable><PayGridTable groups={[{ key: 'deduction', label: 'Deduction', items: deductionItems }]} negative totalLabel="Total Deductions" totalValue={payslip.total_deduction} /></BorderedTable>
+        )}
+
+        {legendEntries.length > 0 && (
+          <div style={{ marginTop: 4, fontSize: 8.5, color: '#333', lineHeight: 1.4 }}>
+            {legendEntries.map(([name, desc]) => `${name}: ${desc}`).join('  ·  ')}
+          </div>
+        )}
+
+        <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', border: '2px solid #000', background: '#e8e8e8' }}>
+          <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>NET PAY</span>
+          <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(payslip.net_amount)} {payslip.currency}</span>
         </div>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ borderBottom: '1px solid #999', width: 100, height: 22 }} />
-          <div style={{ color: '#777', marginTop: 3 }}>Date</div>
+
+        {deferredItems.length > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000' }}>Deferred Pay (Settled Separately, Not Included in Net Pay)</div>
+            <div style={{ border: '1px solid #000' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10 }}>
+                <thead>
+                  <tr style={{ background: '#e8e8e8' }}>
+                    <th style={{ textAlign: 'left', padding: '3px 8px', fontWeight: 700, color: '#000', border: '1px solid #000' }}>Item</th>
+                    <th style={{ textAlign: 'right', padding: '3px 8px', fontWeight: 700, color: '#000', border: '1px solid #000' }}>Accrued This Month</th>
+                    <th style={{ textAlign: 'right', padding: '3px 8px', fontWeight: 700, color: '#000', border: '1px solid #000' }}>Total Accrued to Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deferredItems.map(item => (
+                    <tr key={item.id}>
+                      <td style={{ padding: '3px 8px', border: '1px solid #000' }}>{item.name}</td>
+                      <td style={{ padding: '3px 8px', textAlign: 'right', border: '1px solid #000', fontVariantNumeric: 'tabular-nums' }}>{item.payment_type === 'deferred_payout' ? '-' : fmt(item.amount)}</td>
+                      <td style={{ padding: '3px 8px', textAlign: 'right', border: '1px solid #000', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(item.accrued_to_date ?? item.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        <div style={{ marginTop: 10, fontSize: 9.5, color: '#000', lineHeight: 1.55, border: '1px solid #000', padding: '6px 12px' }}>
+          <div style={{ fontWeight: 700, color: '#000', marginBottom: 1 }}>Calculation Notes</div>
+          <div>Base pay, allowances and deductions are pro-rated based on the vessel&apos;s salary template and the crew member&apos;s contract terms, for the actual period served this month ({payslip.period_start_date} ~ {payslip.period_end_date}, {payslip.days_served}/{payslip.days_in_month} days).</div>
+          <div>Allowances marked &quot;(Owner Billed)&quot; are billed separately to the shipowner rather than paid by the vessel/company, and are excluded from Net Pay.</div>
+          {deferredItems.length > 0 && (
+            <div>Deferred (leave-type) pay items accrue monthly but are withheld from Net Pay every month (see &quot;Deferred Pay&quot; above) and settled separately from regular salary, not as part of this payslip.</div>
+          )}
+        </div>
+
+        {payslip.memo && (
+          <div style={{ marginTop: 8, fontSize: 10.5, color: '#000' }}><span style={{ fontWeight: 600 }}>Remarks</span>&nbsp;&nbsp;{payslip.memo}</div>
+        )}
+
+        <div style={{ marginTop: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: 10.5 }}>
+          <div style={{ textAlign: 'center', border: '1px solid #000', width: 88, height: 70, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#333', fontSize: 9 }}>
+            Company Seal
+          </div>
+          <div style={{ display: 'flex', gap: 32 }}>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ borderBottom: '1px solid #000', width: 160, height: 22 }} />
+              <div style={{ color: '#000', marginTop: 3 }}>Crew Signature</div>
+            </div>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ borderBottom: '1px solid #000', width: 100, height: 22 }} />
+              <div style={{ color: '#000', marginTop: 3 }}>Date</div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

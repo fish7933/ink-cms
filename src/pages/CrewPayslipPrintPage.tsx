@@ -57,13 +57,13 @@ export default function CrewPayslipPrintPage() {
         </button>
       </div>
 
-      <div style={{ maxWidth: 700, margin: '0 auto', fontFamily: "Pretendard, 'Segoe UI', sans-serif", color: '#222' }}>
+      <div style={{ maxWidth: 700, margin: '0 auto', fontFamily: "Pretendard, 'Segoe UI', sans-serif", color: '#000' }}>
         {company && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
             {company.logo_url && <img src={company.logo_url} alt="" style={{ height: 28 }} />}
             <div>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#333' }}>{company.name}</div>
-              <div style={{ fontSize: 9.5, color: '#999', marginTop: 1 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#000' }}>{company.name}</div>
+              <div style={{ fontSize: 9.5, color: '#000', marginTop: 1 }}>
                 {[company.address, company.phone && `Tel. ${company.phone}`].filter(Boolean).join('  ·  ')}
               </div>
             </div>
@@ -72,7 +72,7 @@ export default function CrewPayslipPrintPage() {
 
         <CrewPayslipDetailView payslip={payslip} shipName={payslip.ship_name} />
 
-        <div style={{ textAlign: 'center', marginTop: 14, fontSize: 10, color: '#999' }}>
+        <div style={{ textAlign: 'center', marginTop: 14, fontSize: 10, color: '#000' }}>
           {company?.name || ''}
         </div>
       </div>
