@@ -951,7 +951,7 @@ export const crewPayrollService = {
     if (!data || data.length === 0) return [];
 
     const payslipIds = data.map(p => p.id);
-    const [{ data: items }, { data: embarkRecords }] = await Promise.all([
+    const [{ data: items }, { data: embarkRecords }, { data: periodRow }] = await Promise.all([
       supabase.from('crew_payslip_items').select('*').in('payslip_id', payslipIds).order('display_order'),
       (() => {
         const embarkationRecordIds = [...new Set(data.map(p => p.embarkation_record_id).filter((v): v is string => !!v))];
@@ -959,6 +959,11 @@ export const crewPayrollService = {
           ? supabase.from('crew_embarkation_records').select('id, embark_date, disembark_date').in('id', embarkationRecordIds)
           : Promise.resolve({ data: [] as { id: string; embark_date: string; disembark_date: string | null }[] });
       })(),
+      // 각 명세서가 그 달(yearMonth)을 정확히 알아야 환율/상병급여처럼 그 달 데이터를 따로
+      // 조회하는 로직이 안전하게 동작한다 — period_year_month가 비어있으면 호출부가
+      // created_at(명세서 생성일, 실제 급여월과 다를 수 있음)으로 잘못 폴백하는 버그가 있었다
+      // (사용자 발견, 2026-12-10 — "green one 3항사의 11월 급여에 왜 sick pay가 있는가").
+      supabase.from('crew_payroll_periods').select('year_month, status').eq('id', periodId).maybeSingle(),
     ]);
     const itemsByPayslip = new Map<string, CrewPayslipItem[]>();
     for (const it of (items || [])) {
@@ -981,6 +986,8 @@ export const crewPayrollService = {
         items: itemsByPayslip.get(p.id) || [],
         actual_embark_date: embarkRecord?.embark_date,
         actual_disembark_date: embarkRecord?.disembark_date,
+        period_year_month: periodRow?.year_month,
+        period_status: periodRow?.status as CrewPayslipWithDetails['period_status'],
       } as CrewPayslipWithDetails;
     });
 

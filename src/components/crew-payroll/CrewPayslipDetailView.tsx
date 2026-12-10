@@ -93,7 +93,7 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
   const [payoutRate, setPayoutRate] = useState<{ currencyCode: string; rate: number; note: string | null } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    const ym = payslip.period_year_month || payslip.created_at.slice(0, 7);
+    const ym = payslip.period_year_month || payslip.period_start_date.slice(0, 7);
     (async () => {
       if (!payslip.nationality) return;
       const currency = await exchangeRateService.getCurrencyForNationality(payslip.nationality);
@@ -130,7 +130,7 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
   const [sickPayAmount, setSickPayAmount] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    const ym = payslip.period_year_month || payslip.created_at.slice(0, 7);
+    const ym = payslip.period_year_month || payslip.period_start_date.slice(0, 7);
     (async () => {
       const history = await sickPayService.getCrewSickPayHistory(payslip.crew_member_id);
       if (cancelled) return;
@@ -178,7 +178,7 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
           <div style={{ textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: 10, marginBottom: 10 }}>
             <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: 4 }}>C R E W   P A Y S L I P</div>
             <div style={{ fontSize: 10, color: '#000', marginTop: 3, letterSpacing: 1 }}>
-              OFFICIAL STATEMENT OF WAGES &nbsp;·&nbsp; {payslip.period_year_month || payslip.created_at.slice(0, 7)}
+              OFFICIAL STATEMENT OF WAGES &nbsp;·&nbsp; {payslip.period_year_month || payslip.period_start_date.slice(0, 7)}
             </div>
           </div>
         )}
@@ -200,37 +200,69 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
           </tbody>
         </table>
 
-        <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>EARNINGS</div>
-        {paymentGroups.length === 0 ? (
-          <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No earning items.</p>
-        ) : (
-          <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="Total Earnings" totalValue={payslip.base_amount} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
-        )}
+        {/* Earning/Deduction/Net Pay는 하나로 묶인 계산 단위라 한 테두리 안에 붙여서 보여준다
+            (사용자 지시, 2026-12-10 — "Earning Deduction해서 Net pay까지가 한 덩어리로 묶여야
+            되는데 분리된 느낌임"). Allowance/Deferred Pay/Sick Pay는 각각 별개의 섹션. */}
+        <div style={{ marginTop: 8, border: '2px solid #000', padding: 8 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>EARNINGS</div>
+          {paymentGroups.length === 0 ? (
+            <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No earning items.</p>
+          ) : (
+            <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="Total Earnings" totalValue={payslip.base_amount} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
+          )}
 
-        <div style={{ fontSize: 11, fontWeight: 700, margin: '10px 0 4px', color: '#000', letterSpacing: 0.5 }}>DEDUCTIONS</div>
-        {deductionItems.length === 0 ? (
-          <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No deduction items.</p>
-        ) : (
-          <BorderedTable><PayGridTable groups={[{ key: 'deduction', label: 'Deduction', items: deductionItems }]} negative totalLabel="Total Deductions" totalValue={payslip.total_deduction} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
-        )}
+          <div style={{ fontSize: 11, fontWeight: 700, margin: '10px 0 4px', color: '#000', letterSpacing: 0.5 }}>DEDUCTIONS</div>
+          {deductionItems.length === 0 ? (
+            <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No deduction items.</p>
+          ) : (
+            <BorderedTable><PayGridTable groups={[{ key: 'deduction', label: 'Deduction', items: deductionItems }]} negative totalLabel="Total Deductions" totalValue={payslip.total_deduction} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
+          )}
 
-        {legendEntries.length > 0 && (
-          <div style={{ marginTop: 4, fontSize: 8.5, color: '#333', lineHeight: 1.4 }}>
-            {legendEntries.map(([name, desc]) => `${name}: ${desc}`).join('  ·  ')}
-          </div>
-        )}
+          {legendEntries.length > 0 && (
+            <div style={{ marginTop: 4, fontSize: 8.5, color: '#333', lineHeight: 1.4 }}>
+              {legendEntries.map(([name, desc]) => `${name}: ${desc}`).join('  ·  ')}
+            </div>
+          )}
 
-        <div style={{ marginTop: 8, border: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>NET PAY (Earnings &minus; Deductions)</span>
-            <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(basePayNet)} {payslip.currency}</span>
+          <div style={{ marginTop: 8, borderTop: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>NET PAY (Earnings &minus; Deductions)</span>
+              <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(basePayNet)} {payslip.currency}</span>
+            </div>
           </div>
         </div>
 
-        {allowanceItems.length > 0 && (
-          <div style={{ marginTop: 10 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>ALLOWANCE</div>
-            <BorderedTable><PayGridTable groups={[{ key: 'allowance', label: 'Allowance', items: allowanceItems }]} totalLabel="Total Allowance" totalValue={allowanceTotal} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
+        {/* Allowance/상병급여는 "Net Pay 외에 추가로 지급되는 돈"이라는 공통점이 있어
+            하나의 OTHER PAY 블록으로 묶는다(사용자 지시, 2026-12-10 — "Other Pay로 해서
+            Allowance나 Sick pay 같은걸 다 넣자"). 후불성 급여는 적립/누적 현황표가 따로
+            필요한 완전히 다른 성격이라 별도 섹션으로 유지한다(사용자 지시 — "후불성 급여는
+            별도고!!!"). */}
+        {(allowanceItems.length > 0 || sickPayAmount > 0) && (
+          <div style={{ marginTop: 10, border: '2px solid #000', padding: 8 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>OTHER PAY</div>
+
+            {allowanceItems.length > 0 && (
+              <div style={{ marginBottom: 8 }}>
+                <BorderedTable><PayGridTable groups={[{ key: 'allowance', label: 'Allowance', items: allowanceItems }]} totalLabel="Total Allowance" totalValue={allowanceTotal} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
+              </div>
+            )}
+
+            {sickPayAmount > 0 && (
+              <div style={{ marginBottom: 8 }}>
+                <div style={{ fontSize: 10, fontWeight: 700, margin: '0 0 3px', color: '#000' }}>Sick Pay</div>
+                <div style={{ border: '1px solid #000', padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 10.5 }}>Sick pay for this month (see sick pay statement for details)</span>
+                  <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(sickPayAmount)} {payslip.currency}</span>
+                </div>
+              </div>
+            )}
+
+            <div style={{ borderTop: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>TOTAL OTHER PAY</span>
+                <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(allowanceTotal + sickPayAmount)} {payslip.currency}</span>
+              </div>
+            </div>
           </div>
         )}
 
@@ -268,22 +300,11 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
           </div>
         )}
 
-        {sickPayAmount > 0 && (
-          <div style={{ marginTop: 10 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>SICK PAY</div>
-            <div style={{ border: '1px solid #000', padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>Sick pay for this month (see sick pay statement for details)</span>
-              <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(sickPayAmount)} {payslip.currency}</span>
-            </div>
-          </div>
-        )}
-
         <div style={{ marginTop: 10, border: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
           <div style={{ fontSize: 10, color: '#333', marginBottom: 4 }}>
             Net Pay {fmt(basePayNet)}
-            {allowanceTotal > 0 && <> + Allowance {fmt(allowanceTotal)}</>}
+            {(allowanceTotal + sickPayAmount) > 0 && <> + Other Pay {fmt(allowanceTotal + sickPayAmount)}</>}
             {deferredPayoutTotal > 0 && <> + Deferred Pay {fmt(deferredPayoutTotal)}</>}
-            {sickPayAmount > 0 && <> + Sick Pay {fmt(sickPayAmount)}</>}
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>TOTAL REMITTANCE</span>
@@ -303,14 +324,11 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
         <div style={{ marginTop: 10, fontSize: 9.5, color: '#000', lineHeight: 1.55, border: '1px solid #000', padding: '6px 12px' }}>
           <div style={{ fontWeight: 700, color: '#000', marginBottom: 1 }}>Calculation Notes</div>
           <div>Base pay and deductions are pro-rated based on the vessel&apos;s salary template, for the actual period served this month ({payslip.period_start_date} ~ {payslip.period_end_date}, {payslip.days_served}/{payslip.days_in_month} days). Net Pay above reflects only these two.</div>
-          <div>Allowance is set per the crew member&apos;s contract, separate from the salary template. Items marked &quot;(Owner Billed)&quot; are advanced to the crew member by the company and billed separately to the shipowner afterward.</div>
+          <div>Other Pay groups contract allowance (items marked &quot;(Owner Billed)&quot; are advanced to the crew member by the company and billed separately to the shipowner afterward) and any sick pay for this month.</div>
           {deferredItems.length > 0 && (
-            <div>Deferred (leave-type) pay items accrue monthly and are withheld from Net Pay every month. The accumulated balance is paid out in a lump sum in the sign-off month, shown above as Deferred Pay Total.</div>
+            <div>Deferred (leave-type) pay items accrue monthly and are withheld from Net Pay every month (see &quot;Deferred Pay&quot; above). The accumulated balance is paid out in a lump sum in the sign-off month, shown above as Deferred Pay Total.</div>
           )}
-          {sickPayAmount > 0 && (
-            <div>Sick pay is claimed separately at the case&apos;s monthly basis rate; see the sick pay statement for its own breakdown.</div>
-          )}
-          <div>Total Remittance combines all of the above into the single amount actually paid/remitted to the crew member this month.</div>
+          <div>Total Remittance combines Net Pay, Other Pay, and any Deferred Pay Total into the single amount actually paid/remitted to the crew member this month.</div>
         </div>
 
         {payslip.memo && (
