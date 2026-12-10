@@ -28,7 +28,7 @@ interface GridGroup { key: string; label: string; items: GridItem[] }
 // Same fixed table format as the shore-staff payslip (EmployeePayslipDetailView) — a header
 // row listing item names next to a group label (Base Pay/Allowance/Deduction), amounts below,
 // laid out as a fixed 4-column grid.
-function PayGridTable({ groups, negative, totalLabel, totalValue, daysServed, daysInMonth }: { groups: GridGroup[]; negative?: boolean; totalLabel: string; totalValue: number; daysServed: number; daysInMonth: number }) {
+function PayGridTable({ groups, negative, totalLabel, totalValue, currency, daysServed, daysInMonth }: { groups: GridGroup[]; negative?: boolean; totalLabel: string; totalValue: number; currency: string; daysServed: number; daysInMonth: number }) {
   return (
     <table className="paygrid">
       <tbody>
@@ -55,7 +55,7 @@ function PayGridTable({ groups, negative, totalLabel, totalValue, daysServed, da
         })}
         <tr className="total-row">
           <td colSpan={ITEM_COLS + 1}>
-            <div className="total-line"><span>{totalLabel}</span><span>{negative ? '-' : ''}{fmt(totalValue)}</span></div>
+            <div className="total-line"><span>{totalLabel}</span><span>{negative ? '-' : ''}{fmt(totalValue)} {currency}</span></div>
           </td>
         </tr>
       </tbody>
@@ -213,14 +213,14 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
           {paymentGroups.length === 0 ? (
             <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No earning items.</p>
           ) : (
-            <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="Total Earnings" totalValue={payslip.base_amount} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
+            <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="EARNINGS TOTAL" totalValue={payslip.base_amount} currency={payslip.currency} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
           )}
 
           <div style={{ fontSize: 11, fontWeight: 700, margin: '10px 0 4px', color: '#000', letterSpacing: 0.5 }}>DEDUCTIONS</div>
           {deductionItems.length === 0 ? (
             <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No deduction items.</p>
           ) : (
-            <BorderedTable><PayGridTable groups={[{ key: 'deduction', label: 'Deduction', items: deductionItems }]} negative totalLabel="Total Deductions" totalValue={payslip.total_deduction} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
+            <BorderedTable><PayGridTable groups={[{ key: 'deduction', label: 'Deduction', items: deductionItems }]} negative totalLabel="DEDUCTIONS TOTAL" totalValue={payslip.total_deduction} currency={payslip.currency} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
           )}
 
           {legendEntries.length > 0 && (
@@ -256,8 +256,9 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
                     ...(sickPayAmount > 0 ? [{ id: 'sick-pay', name: 'Sick Pay', amount: sickPayAmount, standard_amount: 0 }] : []),
                   ],
                 }]}
-                totalLabel="Total Other Pay"
+                totalLabel="OTHER PAY TOTAL"
                 totalValue={allowanceTotal + sickPayAmount}
+                currency={payslip.currency}
                 daysServed={payslip.days_served}
                 daysInMonth={payslip.days_in_month}
               />

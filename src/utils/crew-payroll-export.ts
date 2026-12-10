@@ -281,7 +281,7 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
     ]);
   });
   aoa.push([
-    cell('Total Earnings', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+    cell('EARNINGS TOTAL', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
     cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
     cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
     cell(payslip.base_amount, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
@@ -302,7 +302,7 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
     });
   }
   aoa.push([
-    cell('Total Deductions', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+    cell('DEDUCTIONS TOTAL', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
     cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
     cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
     cell(payslip.total_deduction, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
@@ -336,7 +336,7 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
       ]);
     });
     aoa.push([
-      cell('Total Allowance', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+      cell('ALLOWANCE TOTAL', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell(allowanceTotal, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
@@ -392,7 +392,7 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
       ]);
     });
     aoa.push([
-      cell('Deferred Pay Total', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+      cell('DEFERRED PAY TOTAL', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell(deferredPayoutTotal, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
