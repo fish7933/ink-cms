@@ -312,17 +312,12 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
     cell(`${basePayNet.toLocaleString('en-US')} ${payslip.currency}`, { font: { bold: true, sz: 12 }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
   ]);
 
-  // Allowance/상병급여는 "Net Pay 외에 추가로 지급되는 돈"이라는 공통점이 있어 하나의
-  // OTHER PAY 블록으로 묶는다(사용자 지시, 2026-12-10 — "Other Pay로 해서 Allowance나 Sick
-  // pay 같은걸 다 넣자"). 후불성 급여는 적립/누적 현황표가 따로 필요한 완전히 다른 성격이라
-  // 별도 섹션으로 유지한다(사용자 지시 — "후불성 급여는 별도고!!!").
-  if (allowanceItems.length > 0 || sickPayAmount > 0) {
-    aoa.push(blankRow());
-    aoa.push(sectionHeader('OTHER PAY'));
-  }
-
+  // 급여대장 화면(CrewPayrollManagementPage)의 섹션 순서(WAGE → Allowance → Deferred Pay →
+  // Sick Pay)와 동일하게 맞춘다(사용자 지시, 2026-12-10 — "급여 대장 화면의 구조를 보면
+  // WAGE와 DEFERRED PAY 다음에 SICK PAY가 나오는데... 명세서 구조도 동일하게").
   if (allowanceItems.length > 0) {
-    aoa.push([cell('Allowance', { font: { bold: true, sz: BASE_SZ } }), cell('', {}), cell('', {}), cell('', {})]);
+    aoa.push(blankRow());
+    aoa.push(sectionHeader('ALLOWANCE'));
     allowanceItems.forEach(item => {
       aoa.push([
         cell(item.name, { font: { sz: BASE_SZ }, border: formalBorder() }),
@@ -336,17 +331,6 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell(allowanceTotal, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
-    ]);
-  }
-
-  if (sickPayAmount > 0) {
-    if (allowanceItems.length > 0) aoa.push(blankRow());
-    aoa.push([cell('Sick Pay', { font: { bold: true, sz: BASE_SZ } }), cell('', {}), cell('', {}), cell('', {})]);
-    aoa.push([
-      cell('Sick pay for this month (see sick pay statement for details)', { font: { sz: BASE_SZ }, border: formalBorder() }),
-      cell('', { border: formalBorder() }),
-      cell('', { border: formalBorder() }),
-      cell(sickPayAmount, { numFmt: '#,##0', font: { sz: BASE_SZ, bold: true }, alignment: { horizontal: 'right' }, border: formalBorder() }),
     ]);
   }
 
@@ -372,6 +356,17 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
       cell(deferredPayoutTotal, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
+    ]);
+  }
+
+  if (sickPayAmount > 0) {
+    aoa.push(blankRow());
+    aoa.push(sectionHeader('SICK PAY'));
+    aoa.push([
+      cell('Sick pay for this month (see sick pay statement for details)', { font: { sz: BASE_SZ }, border: formalBorder() }),
+      cell('', { border: formalBorder() }),
+      cell('', { border: formalBorder() }),
+      cell(sickPayAmount, { numFmt: '#,##0', font: { sz: BASE_SZ, bold: true }, alignment: { horizontal: 'right' }, border: formalBorder() }),
     ]);
   }
 
