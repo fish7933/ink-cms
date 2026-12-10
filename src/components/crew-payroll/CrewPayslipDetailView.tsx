@@ -3,6 +3,7 @@ import type { CrewPayslipWithDetails, CrewPayslipItem } from '@/types/crew-payro
 import { getSalaryComponents } from '@/lib/salary-store';
 import { allowanceService } from '@/services/allowance.service';
 import { exchangeRateService, crewPayrollExchangeRateService } from '@/services/exchange-rate.service';
+import { sickPayService } from '@/services/sick-pay.service';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 const ITEM_COLS = 4;
@@ -109,21 +110,36 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
   // 하선월의 (Lump Sum)도 여기 함께 보여준다 — Total Earnings/Net Pay 계산에서는 빠지고
   // (급여와는 별도로 정산되므로), 참고용으로 이번달 적립분과 함께 안내만 한다.
   const deferredItems = payslip.items.filter(i => i.payment_type === 'deferred_accrual' || i.payment_type === 'deferred_payout');
-  const paymentGroups: GridGroup[] = [
-    ...(baseItems.length > 0 ? [{ key: 'base', label: 'Base Pay', items: baseItems }] : []),
-    ...(allowanceItems.length > 0 ? [{ key: 'allowance', label: 'Allowance', items: allowanceItems }] : []),
-  ];
+  // Earning/Deduction만으로 계산한 Net Pay를 별도 섹션으로 두고, 수당/후불성급여/상병급여는
+  // 각각의 섹션으로 따로 계산해서 마지막에 전부 합산한 "송금 총액"을 보여준다(사용자 지시,
+  // 2026-12-10 — "Earning과 deduction에 의한 Net Pay... 수당... 후불성 급여 총액... 상병
+  // 급여... 가 별도의 섹션으로 계산되서 송금 총액/환율 적용 자국화 송금액으로 구성").
+  const paymentGroups: GridGroup[] = baseItems.length > 0 ? [{ key: 'base', label: 'Base Pay', items: baseItems }] : [];
   const ratio = payslip.days_in_month > 0 ? Math.round((payslip.days_served / payslip.days_in_month) * 1000) / 10 : 0;
 
-  // 이 선원이 이번 달에 실제로 손에 받는 전체 금액 — Net Pay(템플릿 급여) 외에, 선주에게
-  // 별도 청구되지만 회사가 선원에게 먼저 지급하는 Owner Billed 수당(재고용수당 등)과, 급여표
-  // 후불성 항목의 하선월 일괄지급(Lump Sum, LP/CCB 등 — net_amount 계산에서는 제외됨)까지
-  // 합산해서 보여준다(사용자 요청, 2026-12-10 — "레귤러 급여, 후불성 급여, 재고용 수당 등을
-  // 모두 합산한 금액이 명세서에 다 있어야 한다"). 계약 기반 후불성(disembark_settlement)은
-  // 이미 net_amount/owner_billed에 포함되어 있으므로 중복 합산하지 않도록 템플릿 소스만 더한다.
-  const templateLumpSum = payslip.items.filter(i => i.source === 'template' && i.payment_type === 'deferred_payout').reduce((s, i) => s + i.amount, 0);
-  const totalPaidThisMonth = payslip.net_amount + payslip.total_owner_billed + templateLumpSum;
-  const hasExtraPayout = payslip.total_owner_billed > 0 || templateLumpSum > 0;
+  const basePayNet = payslip.base_amount - payslip.total_deduction;
+  // Owner Billed 수당(재고용수당 등)도 회사가 선원에게 먼저 지급하고 선주에게 나중에
+  // 청구하는 것이라 수당 섹션 총액에 포함한다.
+  const allowanceTotal = payslip.total_allowance + payslip.total_owner_billed;
+  // 계약 기반 후불성(disembark_settlement)은 이미 allowanceItems/allowanceTotal에 포함되어
+  // 있으므로 중복 합산하지 않도록 급여표(template) 소스만 "후불성 급여 총액" 섹션으로 더한다.
+  const deferredPayoutTotal = payslip.items.filter(i => i.source === 'template' && i.payment_type === 'deferred_payout').reduce((s, i) => s + i.amount, 0);
+
+  // 하선월처럼 같은 달에 상병급여도 같이 지급되는 경우를 놓치지 않도록, 이 선원의 그 달
+  // 상병급여 지급액을 별도 섹션으로 조회해 합산한다(사용자 요청 2026-12-09/10).
+  const [sickPayAmount, setSickPayAmount] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    const ym = payslip.period_year_month || payslip.created_at.slice(0, 7);
+    (async () => {
+      const history = await sickPayService.getCrewSickPayHistory(payslip.crew_member_id);
+      if (cancelled) return;
+      setSickPayAmount(history.filter(h => h.year_month === ym).reduce((s, h) => s + h.amount, 0));
+    })();
+    return () => { cancelled = true; };
+  }, [payslip.crew_member_id, payslip.period_year_month, payslip.created_at]);
+
+  const totalRemittance = basePayNet + allowanceTotal + deferredPayoutTotal + sickPayAmount;
 
   // 급여 구성항목/수당유형 약어(BW/OT/OA/LP 등) 설명을 한 줄짜리 각주로 — 최대한 자리를
   // 안 차지하게, (Accrued)/(Lump Sum) 같은 접미사는 뭉쳐서 항목당 한 번만 보여준다.
@@ -188,7 +204,7 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
         {paymentGroups.length === 0 ? (
           <p style={{ fontSize: 10.5, color: '#000', textAlign: 'center', padding: '4px 0', border: '1px solid #000' }}>No earning items.</p>
         ) : (
-          <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="Total Earnings" totalValue={payslip.base_amount + payslip.total_allowance} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
+          <BorderedTable><PayGridTable groups={paymentGroups} totalLabel="Total Earnings" totalValue={payslip.base_amount} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
         )}
 
         <div style={{ fontSize: 11, fontWeight: 700, margin: '10px 0 4px', color: '#000', letterSpacing: 0.5 }}>DEDUCTIONS</div>
@@ -206,23 +222,21 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
 
         <div style={{ marginTop: 8, border: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>NET PAY</span>
-            <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(payslip.net_amount)} {payslip.currency}</span>
+            <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>NET PAY (Earnings &minus; Deductions)</span>
+            <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(basePayNet)} {payslip.currency}</span>
           </div>
-          {!hasExtraPayout && payslip.currency === 'USD' && payoutRate && (
-            <div style={{ marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Actual Payout ({payoutRate.currencyCode}) @ {fmt(payoutRate.rate)} {payoutRate.currencyCode}/USD</span>
-                <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(payslip.net_amount * payoutRate.rate))} {payoutRate.currencyCode}</span>
-              </div>
-              {payoutRate.note && <div style={{ fontSize: 9, color: '#333', marginTop: 1 }}>Rate basis: {payoutRate.note}</div>}
-            </div>
-          )}
         </div>
+
+        {allowanceItems.length > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>ALLOWANCE</div>
+            <BorderedTable><PayGridTable groups={[{ key: 'allowance', label: 'Allowance', items: allowanceItems }]} totalLabel="Total Allowance" totalValue={allowanceTotal} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
+          </div>
+        )}
 
         {deferredItems.length > 0 && (
           <div style={{ marginTop: 10 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000' }}>Deferred Pay</div>
+            <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>DEFERRED PAY</div>
             <div style={{ border: '1px solid #000' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10 }}>
                 <thead>
@@ -245,39 +259,58 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
                 </tbody>
               </table>
             </div>
-          </div>
-        )}
-
-        {hasExtraPayout && (
-          <div style={{ marginTop: 10, border: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
-            <div style={{ fontSize: 10, color: '#333', marginBottom: 4 }}>
-              Net Pay {fmt(payslip.net_amount)}
-              {payslip.total_owner_billed > 0 && <> + Owner Billed Allowance {fmt(payslip.total_owner_billed)}</>}
-              {templateLumpSum > 0 && <> + Deferred Pay Lump Sum {fmt(templateLumpSum)}</>}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>TOTAL PAID THIS MONTH</span>
-              <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(totalPaidThisMonth)} {payslip.currency}</span>
-            </div>
-            {payslip.currency === 'USD' && payoutRate && (
-              <div style={{ marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>Actual Payout ({payoutRate.currencyCode}) @ {fmt(payoutRate.rate)} {payoutRate.currencyCode}/USD</span>
-                  <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(totalPaidThisMonth * payoutRate.rate))} {payoutRate.currencyCode}</span>
-                </div>
-                {payoutRate.note && <div style={{ fontSize: 9, color: '#333', marginTop: 1 }}>Rate basis: {payoutRate.note}</div>}
+            {deferredPayoutTotal > 0 && (
+              <div style={{ marginTop: 4, border: '1px solid #000', background: '#e8e8e8', padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 700, fontSize: 10.5 }}>DEFERRED PAY TOTAL (Lump Sum This Month)</span>
+                <span style={{ fontWeight: 700, fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>{fmt(deferredPayoutTotal)} {payslip.currency}</span>
               </div>
             )}
           </div>
         )}
 
+        {sickPayAmount > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>SICK PAY</div>
+            <div style={{ border: '1px solid #000', padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Sick pay for this month (see sick pay statement for details)</span>
+              <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(sickPayAmount)} {payslip.currency}</span>
+            </div>
+          </div>
+        )}
+
+        <div style={{ marginTop: 10, border: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
+          <div style={{ fontSize: 10, color: '#333', marginBottom: 4 }}>
+            Net Pay {fmt(basePayNet)}
+            {allowanceTotal > 0 && <> + Allowance {fmt(allowanceTotal)}</>}
+            {deferredPayoutTotal > 0 && <> + Deferred Pay {fmt(deferredPayoutTotal)}</>}
+            {sickPayAmount > 0 && <> + Sick Pay {fmt(sickPayAmount)}</>}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>TOTAL REMITTANCE</span>
+            <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(totalRemittance)} {payslip.currency}</span>
+          </div>
+          {payslip.currency === 'USD' && payoutRate && (
+            <div style={{ marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>Actual Payout ({payoutRate.currencyCode}) @ {fmt(payoutRate.rate)} {payoutRate.currencyCode}/USD</span>
+                <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(totalRemittance * payoutRate.rate))} {payoutRate.currencyCode}</span>
+              </div>
+              {payoutRate.note && <div style={{ fontSize: 9, color: '#333', marginTop: 1 }}>Rate basis: {payoutRate.note}</div>}
+            </div>
+          )}
+        </div>
+
         <div style={{ marginTop: 10, fontSize: 9.5, color: '#000', lineHeight: 1.55, border: '1px solid #000', padding: '6px 12px' }}>
           <div style={{ fontWeight: 700, color: '#000', marginBottom: 1 }}>Calculation Notes</div>
-          <div>Base pay, allowances and deductions are pro-rated based on the vessel&apos;s salary template and the crew member&apos;s contract terms, for the actual period served this month ({payslip.period_start_date} ~ {payslip.period_end_date}, {payslip.days_served}/{payslip.days_in_month} days).</div>
-          <div>Allowances marked &quot;(Owner Billed)&quot; are advanced to the crew member by the company and billed separately to the shipowner afterward, so they are excluded from Net Pay but included in Total Paid This Month below.</div>
+          <div>Base pay and deductions are pro-rated based on the vessel&apos;s salary template, for the actual period served this month ({payslip.period_start_date} ~ {payslip.period_end_date}, {payslip.days_served}/{payslip.days_in_month} days). Net Pay above reflects only these two.</div>
+          <div>Allowance is set per the crew member&apos;s contract, separate from the salary template. Items marked &quot;(Owner Billed)&quot; are advanced to the crew member by the company and billed separately to the shipowner afterward.</div>
           {deferredItems.length > 0 && (
-            <div>Deferred (leave-type) pay items accrue monthly and are withheld from Net Pay every month (see &quot;Deferred Pay&quot; above). The accumulated balance is paid out in a lump sum in the sign-off month ({hasExtraPayout && templateLumpSum > 0 ? 'included in Total Paid This Month below' : 'see the crew member’s deferred pay payout statement'}).</div>
+            <div>Deferred (leave-type) pay items accrue monthly and are withheld from Net Pay every month. The accumulated balance is paid out in a lump sum in the sign-off month, shown above as Deferred Pay Total.</div>
           )}
+          {sickPayAmount > 0 && (
+            <div>Sick pay is claimed separately at the case&apos;s monthly basis rate; see the sick pay statement for its own breakdown.</div>
+          )}
+          <div>Total Remittance combines all of the above into the single amount actually paid/remitted to the crew member this month.</div>
         </div>
 
         {payslip.memo && (
