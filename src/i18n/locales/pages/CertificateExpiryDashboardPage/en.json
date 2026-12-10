@@ -20,5 +20,6 @@
   "해당하는 증서가 없습니다.": "No matching certificates found.",
   "{{days}}일 초과": "{{days}} days overdue",
   "{{days}}일": "{{days}} days",
-  "총 {{count}}건": "{{count}} total"
+  "총 {{count}}건": "{{count}} total",
+  "선원 정보": "Crew Info"
 }

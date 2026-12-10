@@ -40,5 +40,6 @@
   "관리": "Actions",
   "계약 편집 화면으로 이동": "Go to Contract Edit Screen",
   "삭제": "Delete",
-  "총 {{total}}건 중 {{start}}-{{end}}건 표시": "Showing {{start}}-{{end}} of {{total}}"
+  "총 {{total}}건 중 {{start}}-{{end}}건 표시": "Showing {{start}}-{{end}} of {{total}}",
+  "계약관리": "Contract Management"
 }

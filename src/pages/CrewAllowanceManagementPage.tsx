@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useTabContext } from '@/contexts/TabContext';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import en from '@/i18n/locales/pages/CrewAllowanceManagementPage/en.json';
@@ -39,7 +39,7 @@ i18n.addResourceBundle('en', 'CrewAllowanceManagementPage', en, true, true);
 export default function CrewAllowanceManagementPage() {
   const { t } = useTranslation('CrewAllowanceManagementPage');
   const { toast } = useToast();
-  const navigate = useNavigate();
+  const { openNewTab } = useTabContext();
   const [ships, setShips] = useState<Ship[]>([]);
   const [owners, setOwners] = useState<Map<string, string>>(new Map());
   const [fleets, setFleets] = useState<Map<string, string>>(new Map());
@@ -255,7 +255,7 @@ export default function CrewAllowanceManagementPage() {
                     <div className="flex items-center justify-center gap-1">
                       <Button
                         size="sm" variant="ghost" className="h-6 w-6 p-0" title={t('계약 편집 화면으로 이동')}
-                        onClick={() => navigate(`/contract-management?contractId=${r.contract_id}`)}
+                        onClick={() => openNewTab(`/contract-management?contractId=${r.contract_id}`, t('계약관리'))}
                       >
                         <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
                       </Button>

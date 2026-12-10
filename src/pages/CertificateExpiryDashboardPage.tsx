@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { getExpiringCertificates, calcExpiryStats, type CertExpiryItem, type CertExpiryStats } from '@/services/certificate-alert.service';
 import { useNavigate } from 'react-router-dom';
+import { useTabContext } from '@/contexts/TabContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
@@ -24,6 +25,7 @@ const STATUS_CONFIG = {
 export default function CertificateExpiryDashboardPage() {
   const { t } = useTranslation('CertificateExpiryDashboardPage');
   const navigate = useNavigate();
+  const { openNewTab } = useTabContext();
   const permissions = usePermissions('certificate_expiry');
   const [items, setItems] = useState<CertExpiryItem[]>([]);
   const [stats, setStats] = useState<CertExpiryStats>({ expired: 0, critical: 0, warning: 0, caution: 0, valid: 0, total: 0 });
@@ -153,7 +155,7 @@ export default function CertificateExpiryDashboardPage() {
                     <tr
                       key={`${item.crew_id}-${idx}`}
                       className="border-b hover:bg-gray-50 cursor-pointer"
-                      onClick={() => navigate(`/crew/${item.crew_id}`)}
+                      onClick={() => openNewTab(`/crew/${item.crew_id}`, [item.rank_code, item.crew_name].filter(Boolean).join(' ') || t('선원 정보'))}
                     >
                       <td className="p-2 font-medium">{item.crew_name}</td>
                       <td className="p-2">{item.rank_code || item.rank_name}</td>
