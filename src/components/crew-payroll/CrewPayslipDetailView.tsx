@@ -196,21 +196,27 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
   const totalRemittance = basePayNet + allowanceTotal + deferredPayoutTotal + sickPayAmount;
 
   // 급여 구성항목/수당유형 약어(BW/OT/OA/LP 등) 설명을 한 줄짜리 각주로 — 최대한 자리를
-  // 안 차지하게, (Accrued)/(Lump Sum) 같은 접미사는 뭉쳐서 항목당 한 번만 보여준다.
-  // payslip.items 원본 순서(display_order)로 그냥 훑으면 급여/공제 항목이 뒤섞여 나올 수
-  // 있다 — salary_components의 display_order가 급여/공제 탭마다 따로 1부터 시작해서 겹치기
-  // 때문. 실제 표에 보이는 순서(어닝 → 공제 → 후불성)를 그대로 따라가도록 이미 분류해둔
-  // 배열을 순서대로 합쳐서 쓴다.
-  const legendEntries: [string, string][] = [];
-  const seenLegend = new Set<string>();
-  for (const item of [...baseItems, ...allowanceItems, ...deductionItems, ...deferredItems]) {
-    const baseName = item.name.replace(/\s*\([^)]*\)\s*$/, '');
-    const description = liveDescriptions.get(baseName) ?? item.description;
-    if (!description) continue;
-    if (seenLegend.has(baseName)) continue;
-    seenLegend.add(baseName);
-    legendEntries.push([baseName, description]);
-  }
+  // 안 차지하게, (Accrued)/(Lump Sum) 같은 접미사는 뭉쳐서 항목당 한 번만 보여준다. 각주는
+  // 그 항목이 실제로 보이는 섹션 밑에 달아야 한다 — 전부 한 데 모아 WAGE 밑에 두면 OTHER
+  // PAY 섹션에 있는 Rehire Allowance 같은 항목의 각주가 WAGE 밑에 뜨는 것처럼 보여 혼란을
+  // 준다(사용자 지시, 2026-12-10 — "Rehire Allowance... 가 Wage 밑에 왜 나오냐").
+  const buildLegend = (items: CrewPayslipItem[]): [string, string][] => {
+    const entries: [string, string][] = [];
+    const seen = new Set<string>();
+    for (const item of items) {
+      const baseName = item.name.replace(/\s*\([^)]*\)\s*$/, '');
+      const description = liveDescriptions.get(baseName) ?? item.description;
+      if (!description || seen.has(baseName)) continue;
+      seen.add(baseName);
+      entries.push([baseName, description]);
+    }
+    return entries;
+  };
+  // 후불성 급여(LP/CCB 등)의 약어는 WAGE 섹션의 같은 이름 항목(정상 earning 쪽)에서 이미
+  // 설명되므로 DEFERRED PAY 밑에 따로 또 보여주지 않는다(사용자 지시, 2026-12-10 — "CCB/LP
+  // 등의 설명은 필요없다. Wage에서 다 설명된 약어들이다").
+  const wageLegend = buildLegend([...baseItems, ...deductionItems]);
+  const otherPayLegend = buildLegend(allowanceItems);
 
   return (
     <div style={{ fontFamily: "Pretendard, 'Segoe UI', sans-serif", color: '#222' }}>
@@ -227,7 +233,7 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
         table.paygrid .calc-note { font-size: 7px; font-weight: 400; color: #333; margin-top: 1px; }
       `}</style>
 
-      <div style={{ border: '3px double #000', padding: '14px 16px' }}>
+      <div style={{ padding: '14px 16px' }}>
         {showTitle && (
           <div style={{ textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: 10, marginBottom: 10 }}>
             <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: 4 }}>CREW PAYSLIP</div>
@@ -266,9 +272,9 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
             <BorderedTable><PayGridTable groups={regularPayGroups} totalLabel="NET PAY" totalValue={basePayNet} currency={payslip.currency} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
           )}
 
-          {legendEntries.length > 0 && (
+          {wageLegend.length > 0 && (
             <div style={{ marginTop: 4, fontSize: 8.5, color: '#333', lineHeight: 1.4 }}>
-              {legendEntries.map(([name, desc]) => `${name}: ${desc}`).join('  ·  ')}
+              {wageLegend.map(([name, desc]) => `${name}: ${desc}`).join('  ·  ')}
             </div>
           )}
         </div>
@@ -299,6 +305,11 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
                 daysInMonth={payslip.days_in_month}
               />
             </BorderedTable>
+            {otherPayLegend.length > 0 && (
+              <div style={{ marginTop: 4, fontSize: 8.5, color: '#333', lineHeight: 1.4 }}>
+                {otherPayLegend.map(([name, desc]) => `${name}: ${desc}`).join('  ·  ')}
+              </div>
+            )}
           </div>
         )}
 

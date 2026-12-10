@@ -20,7 +20,7 @@ export default function CrewAllowanceStatementView({ payslip, shipName, payoutRa
 
   return (
     <div style={{ fontFamily: "Pretendard, 'Segoe UI', sans-serif", color: '#000' }}>
-      <div style={{ border: '3px double #000', padding: '14px 16px' }}>
+      <div style={{ padding: '14px 16px' }}>
         <div style={{ textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: 10, marginBottom: 10 }}>
           <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: 2 }}>ALLOWANCE STATEMENT</div>
           <div style={{ fontSize: 10, color: '#000', marginTop: 3, letterSpacing: 1 }}>
