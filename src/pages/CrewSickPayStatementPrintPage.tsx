@@ -14,7 +14,7 @@ interface LoadedData {
   sickPayAmount: number;
   nationality?: string;
   regularPayslip: { net_amount: number; period_start_date: string; period_end_date: string; days_served: number; days_in_month: number } | null;
-  krwRate: number | null;
+  payoutRate: { currencyCode: string; rate: number; note: string | null } | null;
 }
 
 // 상병급여 내역서 인쇄 페이지 — 사이드바/헤더 없이 순수 문서만 렌더링(App.tsx 최상위 라우트,
@@ -39,10 +39,9 @@ export default function CrewSickPayStatementPrintPage() {
       ]);
       if (!record) { setLoading(false); return; }
 
-      const [entries, history, krwRate, crewRow] = await Promise.all([
+      const [entries, history, crewRow] = await Promise.all([
         sickPayService.getMonthlyEntriesForRecord(record),
         crewPayrollService.getCrewPayrollHistory(record.crew_member_id),
-        exchangeRateService.getLatestRate('KRW', yearMonth),
         supabase.from('crew_members').select('nationality').eq('id', record.crew_member_id).maybeSingle(),
       ]);
       const sickPayAmount = entries.find(e => e.year_month === yearMonth)?.amount || 0;
@@ -57,7 +56,18 @@ export default function CrewSickPayStatementPrintPage() {
           }
         : null;
 
-      setData({ record, sickPayAmount, nationality: crewRow.data?.nationality, regularPayslip, krwRate });
+      // 지급 통화는 선주 청구용 원/달러가 아니라 선원 자국 화폐 기준(사용자 확인, 2026-12-09).
+      const nationality = crewRow.data?.nationality;
+      let payoutRate: LoadedData['payoutRate'] = null;
+      if (nationality) {
+        const currency = await exchangeRateService.getCurrencyForNationality(nationality);
+        if (currency) {
+          const rateInfo = await exchangeRateService.getLatestRateWithNote(currency.currency_code, yearMonth);
+          if (rateInfo) payoutRate = { currencyCode: currency.currency_code, rate: rateInfo.rate_to_usd, note: rateInfo.rate_basis_note };
+        }
+      }
+
+      setData({ record, sickPayAmount, nationality, regularPayslip, payoutRate });
       setCompany(companyInfo);
       setLoading(false);
       document.title = `${record.crew_name}_SickPay_${yearMonth}`;
@@ -109,7 +119,7 @@ export default function CrewSickPayStatementPrintPage() {
           sickPayAmount={data.sickPayAmount}
           nationality={data.nationality}
           regularPayslip={data.regularPayslip}
-          krwRate={data.krwRate}
+          payoutRate={data.payoutRate}
         />
 
         <div style={{ textAlign: 'center', marginTop: 14, fontSize: 10, color: '#000' }}>

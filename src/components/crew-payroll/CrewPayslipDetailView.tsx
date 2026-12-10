@@ -85,16 +85,23 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
     return () => { cancelled = true; };
   }, []);
 
-  // 실제 지급액(KRW) — 선원 급여는 USD 기준으로 계산되지만 실제 지급/송금은 그 달 등록된
-  // KRW 환율(관리비 청구서와 같은 환율 관리 메뉴/테이블)을 적용한 원화 금액으로 이루어진다
-  // (사용자 요청 2026-12-09 — "실제로 얼마가 지급되었는지 표기").
-  const [krwRate, setKrwRate] = useState<number | null>(null);
+  // 실제 지급액 — 선원 급여는 USD 기준으로 계산되지만 실제 지급/송금은 선원 "자국 화폐"
+  // (선주 청구에 쓰는 원/달러가 아니라 그 선원 국적의 통화 — 예: 인도네시아는 루피아, 미얀마는
+  // 짜트)로 이루어진다(사용자 확인, 2026-12-09 — "원달러 환율이 아니다"). 환율 관리 메뉴에
+  // 등록된 비고(그 환율이 어떤 기준인지)도 같이 보여준다.
+  const [payoutRate, setPayoutRate] = useState<{ currencyCode: string; rate: number; note: string | null } | null>(null);
   useEffect(() => {
     let cancelled = false;
     const ym = payslip.period_year_month || payslip.created_at.slice(0, 7);
-    exchangeRateService.getLatestRate('KRW', ym).then(rate => { if (!cancelled) setKrwRate(rate); });
+    (async () => {
+      if (!payslip.nationality) return;
+      const currency = await exchangeRateService.getCurrencyForNationality(payslip.nationality);
+      if (!currency || cancelled) return;
+      const result = await exchangeRateService.getLatestRateWithNote(currency.currency_code, ym);
+      if (!cancelled && result) setPayoutRate({ currencyCode: currency.currency_code, rate: result.rate_to_usd, note: result.rate_basis_note });
+    })();
     return () => { cancelled = true; };
-  }, [payslip.period_year_month, payslip.created_at]);
+  }, [payslip.period_year_month, payslip.created_at, payslip.nationality]);
 
   const baseItems = payslip.items.filter(i => i.source === 'template' && i.category === 'earning' && i.payment_type !== 'deferred_accrual' && i.payment_type !== 'deferred_payout');
   const allowanceItems = payslip.items.filter(i => i.source === 'contract' && i.category === 'earning');
@@ -192,10 +199,13 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
             <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>NET PAY</span>
             <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(payslip.net_amount)} {payslip.currency}</span>
           </div>
-          {payslip.currency === 'USD' && krwRate && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
-              <span>Actual Payout (KRW) @ {fmt(krwRate)} KRW/USD</span>
-              <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(payslip.net_amount * krwRate))} KRW</span>
+          {payslip.currency === 'USD' && payoutRate && (
+            <div style={{ marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>Actual Payout ({payoutRate.currencyCode}) @ {fmt(payoutRate.rate)} {payoutRate.currencyCode}/USD</span>
+                <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(payslip.net_amount * payoutRate.rate))} {payoutRate.currencyCode}</span>
+              </div>
+              {payoutRate.note && <div style={{ fontSize: 9, color: '#333', marginTop: 1 }}>Rate basis: {payoutRate.note}</div>}
             </div>
           )}
         </div>

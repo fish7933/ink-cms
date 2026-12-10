@@ -8,14 +8,15 @@ interface Props {
   sickPayAmount: number;
   nationality?: string;
   regularPayslip?: { net_amount: number; period_start_date: string; period_end_date: string; days_served: number; days_in_month: number } | null;
-  krwRate: number | null;
+  payoutRate: { currencyCode: string; rate: number; note: string | null } | null;
 }
 
 // 상병급여 내역서 — 급여명세서(CrewPayslipDetailView)와 같은 공식 문서 톤(흑백, 굵은 테두리)을
 // 쓴다. 하선월(귀국 전까지는 정상 급여, 귀국 다음날부터 상병급여)처럼 같은 달에 정상 급여와
 // 상병급여가 같이 지급되는 경우 둘 다 보여주고 합계를 낸다 — 선원에게 보낸 금액의 근거가
 // 급여+상병급여 둘로 쪼개져 있어도 한 번에 확인할 수 있게 한다(사용자 요청 2026-12-09).
-export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmount, nationality, regularPayslip, krwRate }: Props) {
+// 지급 통화는 선주 청구용 원/달러가 아니라 선원 자국 화폐 기준(사용자 확인, 2026-12-09).
+export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmount, nationality, regularPayslip, payoutRate }: Props) {
   const totalUsd = sickPayAmount + (regularPayslip?.net_amount || 0);
   return (
     <div style={{ fontFamily: "Pretendard, 'Segoe UI', sans-serif", color: '#000' }}>
@@ -79,10 +80,13 @@ export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmo
             <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>TOTAL REMITTED</span>
             <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(totalUsd)} {record.currency}</span>
           </div>
-          {krwRate && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
-              <span>Actual Payout (KRW) @ {fmt(krwRate)} KRW/USD</span>
-              <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(totalUsd * krwRate))} KRW</span>
+          {payoutRate && (
+            <div style={{ marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>Actual Payout ({payoutRate.currencyCode}) @ {fmt(payoutRate.rate)} {payoutRate.currencyCode}/USD</span>
+                <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(totalUsd * payoutRate.rate))} {payoutRate.currencyCode}</span>
+              </div>
+              {payoutRate.note && <div style={{ fontSize: 9, color: '#333', marginTop: 1 }}>Rate basis: {payoutRate.note}</div>}
             </div>
           )}
         </div>

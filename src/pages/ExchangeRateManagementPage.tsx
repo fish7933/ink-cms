@@ -22,6 +22,7 @@ export default function ExchangeRateManagementPage() {
   const [yearMonth, setYearMonth] = useState(currentYearMonth());
   const [currencies, setCurrencies] = useState<RequiredCurrency[]>([]);
   const [rates, setRates] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -29,9 +30,10 @@ export default function ExchangeRateManagementPage() {
     const load = async () => {
       setLoading(true);
       try {
-        const [required, saved] = await Promise.all([
+        const [required, saved, savedNotes] = await Promise.all([
           exchangeRateService.getRequiredCurrenciesForMonth(yearMonth),
           exchangeRateService.getExchangeRates(yearMonth),
+          exchangeRateService.getExchangeRateNotes(yearMonth),
         ]);
         setCurrencies(required);
         const initial: Record<string, string> = {};
@@ -39,6 +41,7 @@ export default function ExchangeRateManagementPage() {
           initial[c.currency_code] = saved[c.currency_code] != null ? String(saved[c.currency_code]) : '';
         }
         setRates(initial);
+        setNotes(savedNotes);
       } finally {
         setLoading(false);
       }
@@ -48,7 +51,7 @@ export default function ExchangeRateManagementPage() {
 
   const handleSave = async () => {
     const toSave = currencies
-      .map(c => ({ currency_code: c.currency_code, rate_to_usd: parseFloat(rates[c.currency_code]) }))
+      .map(c => ({ currency_code: c.currency_code, rate_to_usd: parseFloat(rates[c.currency_code]), rate_basis_note: notes[c.currency_code]?.trim() || undefined }))
       .filter(r => !isNaN(r.rate_to_usd) && r.rate_to_usd > 0);
     if (toSave.length === 0) { toast({ title: t('입력된 환율이 없습니다.'), variant: 'destructive' }); return; }
     setSaving(true);
@@ -87,7 +90,8 @@ export default function ExchangeRateManagementPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead className="text-xs">{t('통화')}</TableHead>
-                      <TableHead className="text-xs text-right">{t('환율 (1 USD = ?)')}</TableHead>
+                      <TableHead className="text-xs text-right w-36">{t('환율 (1 USD = ?)')}</TableHead>
+                      <TableHead className="text-xs">{t('비고 (환율 기준)')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -101,6 +105,14 @@ export default function ExchangeRateManagementPage() {
                             onChange={e => setRates(prev => ({ ...prev, [c.currency_code]: e.target.value }))}
                             className="h-8 text-sm w-32 ml-auto text-right"
                             placeholder={t('예: 1330')}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Input
+                            value={notes[c.currency_code] || ''}
+                            onChange={e => setNotes(prev => ({ ...prev, [c.currency_code]: e.target.value }))}
+                            className="h-8 text-sm"
+                            placeholder={t('예: 12/5 KEB하나은행 최초고시 매매기준율')}
                           />
                         </TableCell>
                       </TableRow>

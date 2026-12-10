@@ -11,5 +11,7 @@
   "이 달에 값을 입력하지 않은 통화는 청구서 작성 시 가장 최근에 입력된 이전 달 환율을 대신 사용합니다. 그마저도 없으면 해당 항목은 환산되지 않고 경고로 표시됩니다.": "If a currency has no rate entered for this month, invoices will use the most recently entered rate from a previous month instead. If none exists at all, that item will not be converted and will be shown as a warning.",
   "입력된 환율이 없습니다.": "No exchange rates entered.",
   "저장 완료": "Saved",
-  "저장 실패": "Save failed"
+  "저장 실패": "Save failed",
+  "비고 (환율 기준)": "Notes (Rate Basis)",
+  "예: 12/5 KEB하나은행 최초고시 매매기준율": "e.g. 12/5 KEB Hana Bank's first-quoted base exchange rate"
 }

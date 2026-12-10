@@ -17,6 +17,7 @@ export interface ManagementFeeExchangeRate {
   year_month: string;
   currency_code: string;
   rate_to_usd: number;
+  rate_basis_note?: string | null; // 이 환율이 어떤 기준인지(예: "12/5 KEB하나 최초고시 매매기준율")
   created_by?: string;
   created_at: string;
   updated_at: string;
@@ -63,13 +64,26 @@ export const exchangeRateService = {
     return result;
   },
 
-  async saveExchangeRates(yearMonth: string, rates: { currency_code: string; rate_to_usd: number }[]): Promise<boolean> {
+  // 환율 관리 화면의 비고란(어떤 기준의 환율인지, 예: "12/5 KEB하나 최초고시 매매기준율")까지
+  // 함께 가져온다 — getExchangeRates(숫자만)와 별개로 둬서 기존 호출부에 영향 없게 한다.
+  async getExchangeRateNotes(yearMonth: string): Promise<Record<string, string>> {
+    const { data, error } = await supabase
+      .from('management_fee_exchange_rates')
+      .select('currency_code, rate_basis_note')
+      .eq('year_month', yearMonth);
+    if (error) { console.error('Error fetching exchange rate notes:', error); return {}; }
+    const result: Record<string, string> = {};
+    for (const r of data || []) if (r.rate_basis_note) result[r.currency_code] = r.rate_basis_note;
+    return result;
+  },
+
+  async saveExchangeRates(yearMonth: string, rates: { currency_code: string; rate_to_usd: number; rate_basis_note?: string }[]): Promise<boolean> {
     if (rates.length === 0) return true;
     const currentUser = await getCurrentUser();
     const { error } = await supabase
       .from('management_fee_exchange_rates')
       .upsert(
-        rates.map(r => ({ year_month: yearMonth, currency_code: r.currency_code, rate_to_usd: r.rate_to_usd, created_by: currentUser?.id })),
+        rates.map(r => ({ year_month: yearMonth, currency_code: r.currency_code, rate_to_usd: r.rate_to_usd, rate_basis_note: r.rate_basis_note || null, created_by: currentUser?.id })),
         { onConflict: 'year_month,currency_code' },
       );
     if (error) { console.error('Error saving exchange rates:', error); return false; }
@@ -88,5 +102,32 @@ export const exchangeRateService = {
       .maybeSingle();
     if (error) { console.error('Error fetching latest exchange rate:', error); return null; }
     return data ? Number(data.rate_to_usd) : null;
+  },
+
+  // 급여명세서 등에 환율과 그 기준(비고)을 같이 보여줘야 할 때 — getLatestRate와 동일한 폴백
+  // 규칙(그 달 값 없으면 가장 최근 이전 달)을 쓰되 rate_basis_note/적용된 year_month도 반환한다.
+  async getLatestRateWithNote(currencyCode: string, onOrBeforeYearMonth: string): Promise<{ rate_to_usd: number; rate_basis_note: string | null; year_month: string } | null> {
+    const { data, error } = await supabase
+      .from('management_fee_exchange_rates')
+      .select('rate_to_usd, rate_basis_note, year_month')
+      .eq('currency_code', currencyCode)
+      .lte('year_month', onOrBeforeYearMonth)
+      .order('year_month', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) { console.error('Error fetching latest exchange rate with note:', error); return null; }
+    return data ? { rate_to_usd: Number(data.rate_to_usd), rate_basis_note: data.rate_basis_note || null, year_month: data.year_month } : null;
+  },
+
+  // 선원의 실제 지급 통화 — 선주 청구처럼 KRW가 아니라 그 선원 국적의 자국 화폐(예: 인도네시아
+  // → IDR, 미얀마 → MMK)를 적용한다(사용자 확인, 2026-12-09 — "원달러 환율이 아니다").
+  async getCurrencyForNationality(nationalityCode: string): Promise<{ currency_code: string; label: string } | null> {
+    const { data, error } = await supabase
+      .from('nationalities')
+      .select('currency_code, country_name_ko')
+      .eq('country_code', nationalityCode)
+      .maybeSingle();
+    if (error || !data?.currency_code) return null;
+    return { currency_code: data.currency_code, label: `${data.country_name_ko} (${data.currency_code})` };
   },
 };
