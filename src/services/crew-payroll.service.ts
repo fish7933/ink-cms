@@ -621,6 +621,7 @@ export const crewPayrollService = {
       const embark = payslip.embarkation_record_id ? embarkById.get(payslip.embarkation_record_id) : undefined;
       const disembarkThisMonth = embark?.disembark_date && embark.disembark_date.slice(0, 7) === yearMonth ? embark.disembark_date : null;
       const row = rowsByKey.get(key) || {
+        payslip_id: item.payslip_id,
         crew_member_id: payslip.crew_member_id,
         crew_name: crew ? crewDisplayName(crew) : '',
         rank_code: rank?.rank_code || '',

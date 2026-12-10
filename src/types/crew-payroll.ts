@@ -172,6 +172,7 @@ export interface CrewPayrollHistoryRow {
 // 후불성(deferred) 급여 항목 현황 한 행 — 선원+선박+항목 단위로, 그 달 적립액/누적 잔액/
 // 그 달 지급액을 회사 내부 관점(부채 성격)에서 볼 수 있게 한다.
 export interface CrewDeferredPayRow {
+  payslip_id: string; // 하선 일괄지급(Lump Sum) 내역서 인쇄용(/print/deferred-pay-statement/:payslipId)
   crew_member_id: string;
   crew_name: string;
   rank_code: string;

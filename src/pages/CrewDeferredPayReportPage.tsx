@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import en from '@/i18n/locales/pages/CrewDeferredPayReportPage/en.json';
-import { PiggyBank, History } from 'lucide-react';
+import { PiggyBank, History, Printer } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -174,6 +174,25 @@ export default function CrewDeferredPayReportPage() {
     for (const r of payrollHistoryRows) for (const name of Object.keys(r.deduction_by_name)) if (!cols.includes(name)) cols.push(name);
     return cols;
   }, [payrollHistoryRows]);
+  // "Monthly" 합산 뷰 — CCB, LP 등 여러 후불성 항목이 같은 달에 같이 있을 때, 항목별로
+  // 따로 보지 않고 그 달 전체 적립액/잔액/지급액이 얼만지 한 행으로 합쳐 보여준다(사용자
+  // 요청, 2026-12-10 — "CCB와 LP가 합쳐진 것이 매월 얼마인지 볼 수 있도록").
+  const monthlyDeferredTotals = useMemo(() => {
+    const byMonth = new Map<string, { year_month: string; ship_name: string; monthly_accrual: number; accrued_to_date: number; payout_this_month: number; items: string[] }>();
+    for (const r of deferredHistoryRows) {
+      const existing = byMonth.get(r.year_month);
+      if (existing) {
+        existing.monthly_accrual += r.monthly_accrual;
+        existing.accrued_to_date += r.accrued_to_date;
+        existing.payout_this_month += r.payout_this_month;
+        if (!existing.items.includes(r.item_name)) existing.items.push(r.item_name);
+      } else {
+        byMonth.set(r.year_month, { year_month: r.year_month, ship_name: r.ship_name, monthly_accrual: r.monthly_accrual, accrued_to_date: r.accrued_to_date, payout_this_month: r.payout_this_month, items: [r.item_name] });
+      }
+    }
+    return [...byMonth.values()].sort((a, b) => a.year_month.localeCompare(b.year_month));
+  }, [deferredHistoryRows]);
+
   const payrollHistoryTotals = useMemo(() => ({
     allowanceByName: payrollHistoryAllowanceColumns.reduce((acc, name) => { acc[name] = payrollHistoryRows.reduce((s, r) => s + (r.allowance_by_name[name] || 0), 0); return acc; }, {} as Record<string, number>),
     deductionByName: payrollHistoryDeductionColumns.reduce((acc, name) => { acc[name] = payrollHistoryRows.reduce((s, r) => s + (r.deduction_by_name[name] || 0), 0); return acc; }, {} as Record<string, number>),
@@ -276,6 +295,7 @@ export default function CrewDeferredPayReportPage() {
                 <TableHead className="py-1 px-2 text-xs text-right whitespace-nowrap">{t('누적 잔액')}</TableHead>
                 <TableHead className="py-1 px-2 text-xs text-right whitespace-nowrap">{t('이번 달 지급액')}</TableHead>
                 <TableHead className="py-1 px-2 text-xs text-center whitespace-nowrap">{t('이력')}</TableHead>
+                <TableHead className="py-1 px-2 text-xs text-center whitespace-nowrap">{t('내역서')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -298,6 +318,13 @@ export default function CrewDeferredPayReportPage() {
                     <Button size="sm" variant="ghost" className="h-6 w-6 p-0" title={t('급여명세/적립 히스토리')} onClick={() => openCrewHistory(r)}>
                       <History className="w-3.5 h-3.5 text-muted-foreground" />
                     </Button>
+                  </TableCell>
+                  <TableCell className="py-1 px-2 text-center">
+                    {r.payout_this_month > 0 && (
+                      <Button size="sm" variant="ghost" className="h-6 w-6 p-0" title={t('후불성 급여 지급 내역서 인쇄')} onClick={() => window.open(`/print/deferred-pay-statement/${r.payslip_id}`, '_blank')}>
+                        <Printer className="w-3.5 h-3.5 text-muted-foreground" />
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -400,8 +427,40 @@ export default function CrewDeferredPayReportPage() {
                 </div>
               )}
 
+              {historyMode === 'crew' && monthlyDeferredTotals.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500 mb-1.5">{t('월별 합산 (Monthly)')}</p>
+                  <div className="rounded-md border overflow-hidden overflow-x-auto no-scrollbar">
+                    <table className="w-full text-xs whitespace-nowrap">
+                      <thead className="bg-gray-50 border-b">
+                        <tr>
+                          <th className="text-left p-2 font-medium text-gray-600">{t('월')}</th>
+                          <th className="text-left p-2 font-medium text-gray-600">{t('선박')}</th>
+                          <th className="text-left p-2 font-medium text-gray-600">{t('항목')}</th>
+                          <th className="text-right p-2 font-medium text-gray-600">{t('적립액 합계')}</th>
+                          <th className="text-right p-2 font-medium text-amber-700">{t('누적 잔액 합계')}</th>
+                          <th className="text-right p-2 font-medium text-green-700">{t('지급액 합계')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {monthlyDeferredTotals.map(m => (
+                          <tr key={m.year_month} className="border-b">
+                            <td className="py-1 px-2">{m.year_month}</td>
+                            <td className="py-1 px-2 text-gray-600">{m.ship_name}</td>
+                            <td className="py-1 px-2 text-gray-600">{m.items.join(' + ')}</td>
+                            <td className="py-1 px-2 text-right font-mono">{fmt(m.monthly_accrual)}</td>
+                            <td className="py-1 px-2 text-right font-mono text-amber-700">{m.payout_this_month > 0 ? t('0 (지급완료)') : fmt(m.accrued_to_date)}</td>
+                            <td className="py-1 px-2 text-right font-mono text-green-700">{m.payout_this_month > 0 ? fmt(m.payout_this_month) : '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
               <div>
-                {historyMode === 'crew' && <p className="text-xs font-medium text-gray-500 mb-1.5">{t('후불성 적립 히스토리')}</p>}
+                {historyMode === 'crew' && <p className="text-xs font-medium text-gray-500 mb-1.5">{t('후불성 적립 히스토리 (항목별)')}</p>}
                 {deferredHistoryRows.length === 0 ? (
                   <p className="text-sm text-gray-400 text-center py-6">{t('후불성 적립 이력이 없습니다.')}</p>
                 ) : (

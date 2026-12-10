@@ -14,6 +14,7 @@ import EmployeePayrollLedgerPrintPage from '@/pages/EmployeePayrollLedgerPrintPa
 import CrewPayslipPrintPage from '@/pages/CrewPayslipPrintPage';
 import CrewPayrollLedgerPrintPage from '@/pages/CrewPayrollLedgerPrintPage';
 import CrewSickPayStatementPrintPage from '@/pages/CrewSickPayStatementPrintPage';
+import CrewDeferredPayStatementPrintPage from '@/pages/CrewDeferredPayStatementPrintPage';
 import CrewAiEvaluationPrintPage from '@/pages/CrewAiEvaluationPrintPage';
 import Layout from '@/components/Layout';
 import MobileShell from '@/components/mobile/MobileShell';
@@ -42,6 +43,7 @@ function App() {
           <Route path="/print/crew-payslips/:id" element={<CrewPayslipPrintPage />} />
           <Route path="/print/crew-payroll/:periodId" element={<CrewPayrollLedgerPrintPage />} />
           <Route path="/print/sick-pay-statement/:recordId/:yearMonth" element={<CrewSickPayStatementPrintPage />} />
+          <Route path="/print/deferred-pay-statement/:payslipId" element={<CrewDeferredPayStatementPrintPage />} />
           <Route path="/print/crew-ai-evaluations/:id" element={<CrewAiEvaluationPrintPage />} />
           {/* 모바일 전용 화면 세트 — PC/모바일 전환(viewMode, Header.tsx)이나 좁은 뷰포트일 때
               데스크탑 Layout(탭 기반) 대신 이쪽으로. 북마크 가능한 하위 경로는 아직 없음(v1). */}

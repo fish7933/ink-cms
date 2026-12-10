@@ -24,6 +24,8 @@
   "누적 잔액": "Accrued Balance",
   "이번 달 지급액": "Paid This Month",
   "이력": "History",
+  "내역서": "Statement",
+  "후불성 급여 지급 내역서 인쇄": "Print deferred pay payout statement",
   "0 (지급완료)": "0 (Paid)",
   "급여명세/적립 히스토리": "Payslip/Accrual History",
   "총 {{total}}건 중 {{start}}-{{end}}건 표시": "Showing {{start}}-{{end}} of {{total}}",
@@ -40,8 +42,13 @@
   "실지급액": "Net Payment",
   "합계 ({{count}}개월)": "Total ({{count}} months)",
   "후불성 적립 히스토리": "Deferred Pay Accrual History",
+  "후불성 적립 히스토리 (항목별)": "Deferred Pay Accrual History (by Item)",
   "후불성 적립 이력이 없습니다.": "No deferred pay accrual history.",
   "적립액": "Accrued Amount",
   "지급액": "Paid Amount",
-  "합계 ({{count}}건)": "Total ({{count}} items)"
+  "합계 ({{count}}건)": "Total ({{count}} items)",
+  "월별 합산 (Monthly)": "Monthly Combined Total",
+  "적립액 합계": "Total Accrued",
+  "누적 잔액 합계": "Total Accrued Balance",
+  "지급액 합계": "Total Paid"
 }
