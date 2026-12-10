@@ -7,17 +7,16 @@ interface Props {
   yearMonth: string;
   sickPayAmount: number;
   nationality?: string;
-  regularPayslip?: { net_amount: number; period_start_date: string; period_end_date: string; days_served: number; days_in_month: number } | null;
   payoutRate: { currencyCode: string; rate: number; note: string | null } | null;
 }
 
 // 상병급여 내역서 — 급여명세서(CrewPayslipDetailView)와 같은 공식 문서 톤(흑백, 굵은 테두리)을
-// 쓴다. 하선월(귀국 전까지는 정상 급여, 귀국 다음날부터 상병급여)처럼 같은 달에 정상 급여와
-// 상병급여가 같이 지급되는 경우 둘 다 보여주고 합계를 낸다 — 선원에게 보낸 금액의 근거가
-// 급여+상병급여 둘로 쪼개져 있어도 한 번에 확인할 수 있게 한다(사용자 요청 2026-12-09).
+// 쓴다. 상병급여만 보여준다 — 하선월처럼 같은 달에 정상 급여가 같이 지급되더라도 그건 정상
+// 급여명세서(CrewPayslipDetailView)에서 별도로 확인하고, 이 내역서는 상병급여 자체의 근거만
+// 담는다(사용자 지시, 2026-12-10 — "regular 급여와 합친 금액이 나오는데, 상병급여만 나오도록").
 // 지급 통화는 선주 청구용 원/달러가 아니라 선원 자국 화폐 기준(사용자 확인, 2026-12-09).
-export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmount, nationality, regularPayslip, payoutRate }: Props) {
-  const totalUsd = sickPayAmount + (regularPayslip?.net_amount || 0);
+export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmount, nationality, payoutRate }: Props) {
+  const totalUsd = sickPayAmount;
   return (
     <div style={{ fontFamily: "Pretendard, 'Segoe UI', sans-serif", color: '#000' }}>
       <div style={{ border: '3px double #000', padding: '14px 16px' }}>
@@ -46,7 +45,7 @@ export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmo
           </tbody>
         </table>
 
-        <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>REMITTANCE BREAKDOWN FOR {yearMonth}</div>
+        <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>SICK PAY BREAKDOWN FOR {yearMonth}</div>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10.5 }}>
           <thead>
             <tr style={{ background: '#e8e8e8' }}>
@@ -56,15 +55,6 @@ export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmo
             </tr>
           </thead>
           <tbody>
-            {regularPayslip && (
-              <tr>
-                <td style={{ padding: '3px 8px', border: '1px solid #000' }}>Regular Wages (Net Pay)</td>
-                <td style={{ padding: '3px 8px', border: '1px solid #000', fontSize: 9.5 }}>
-                  Onboard {regularPayslip.period_start_date} ~ {regularPayslip.period_end_date} ({regularPayslip.days_served}/{regularPayslip.days_in_month} days)
-                </td>
-                <td style={{ padding: '3px 8px', border: '1px solid #000', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmt(regularPayslip.net_amount)}</td>
-              </tr>
-            )}
             <tr>
               <td style={{ padding: '3px 8px', border: '1px solid #000' }}>Sick Pay</td>
               <td style={{ padding: '3px 8px', border: '1px solid #000', fontSize: 9.5 }}>
@@ -77,7 +67,7 @@ export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmo
 
         <div style={{ marginTop: 8, border: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>TOTAL REMITTED</span>
+            <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>TOTAL SICK PAY</span>
             <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(totalUsd)} {record.currency}</span>
           </div>
           {payoutRate && (
@@ -93,7 +83,7 @@ export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmo
 
         <div style={{ marginTop: 10, fontSize: 9.5, color: '#000', lineHeight: 1.55, border: '1px solid #000', padding: '6px 12px' }}>
           <div style={{ fontWeight: 700, color: '#000', marginBottom: 1 }}>Calculation Notes</div>
-          <div>Pay up to the return date ({record.return_date || record.disembark_date}) is settled through the regular payslip (if applicable). Sick pay is claimed separately from the day after the return date, at the case&apos;s monthly basis rate, pro-rated for the start/close month.</div>
+          <div>This statement covers sick pay only, claimed from the day after the return date ({record.return_date || record.disembark_date}), at the case&apos;s monthly basis rate, pro-rated for the start/close month. Any regular wages for days served before the return date are covered separately by the crew member&apos;s regular payslip for this month, if applicable.</div>
         </div>
 
         {record.memo && (

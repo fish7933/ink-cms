@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { getCurrentUser } from '@/lib/store';
 import { sickPayService } from '@/services/sick-pay.service';
-import { crewPayrollService } from '@/services/crew-payroll.service';
 import { exchangeRateService, crewPayrollExchangeRateService } from '@/services/exchange-rate.service';
 import { getCompanyInfo, type CompanyInfo } from '@/services/company-info.service';
 import { supabase } from '@/lib/supabase';
@@ -13,13 +12,12 @@ interface LoadedData {
   record: CrewSickPayRecordWithDetails;
   sickPayAmount: number;
   nationality?: string;
-  regularPayslip: { net_amount: number; period_start_date: string; period_end_date: string; days_served: number; days_in_month: number } | null;
   payoutRate: { currencyCode: string; rate: number; note: string | null } | null;
 }
 
 // 상병급여 내역서 인쇄 페이지 — 사이드바/헤더 없이 순수 문서만 렌더링(App.tsx 최상위 라우트,
-// Layout 우회). 하선월처럼 같은 달에 정상 급여(급여명세서)와 상병급여가 같이 지급되는
-// 경우를 놓치지 않도록, 같은 달의 정상 급여명세서가 있으면 같이 찾아서 합산해 보여준다.
+// Layout 우회). 상병급여만 보여준다(사용자 지시, 2026-12-10) — 같은 달의 정상 급여는
+// 정상 급여명세서(/print/crew-payslips)에서 별도로 확인한다.
 export default function CrewSickPayStatementPrintPage() {
   const { recordId, yearMonth } = useParams<{ recordId: string; yearMonth: string }>();
   const [loading, setLoading] = useState(true);
@@ -39,22 +37,11 @@ export default function CrewSickPayStatementPrintPage() {
       ]);
       if (!record) { setLoading(false); return; }
 
-      const [entries, history, crewRow] = await Promise.all([
+      const [entries, crewRow] = await Promise.all([
         sickPayService.getMonthlyEntriesForRecord(record),
-        crewPayrollService.getCrewPayrollHistory(record.crew_member_id),
         supabase.from('crew_members').select('nationality').eq('id', record.crew_member_id).maybeSingle(),
       ]);
       const sickPayAmount = entries.find(e => e.year_month === yearMonth)?.amount || 0;
-      const regularPayslipRow = history.find(h => h.year_month === yearMonth);
-      const regularPayslip = regularPayslipRow
-        ? {
-            net_amount: regularPayslipRow.net_amount,
-            period_start_date: regularPayslipRow.period_start_date,
-            period_end_date: regularPayslipRow.period_end_date,
-            days_served: regularPayslipRow.days_served,
-            days_in_month: regularPayslipRow.days_in_month,
-          }
-        : null;
 
       // 지급 통화는 선주 청구용 원/달러가 아니라 선원 자국 화폐 기준(사용자 확인, 2026-12-09).
       const nationality = crewRow.data?.nationality;
@@ -67,7 +54,7 @@ export default function CrewSickPayStatementPrintPage() {
         }
       }
 
-      setData({ record, sickPayAmount, nationality, regularPayslip, payoutRate });
+      setData({ record, sickPayAmount, nationality, payoutRate });
       setCompany(companyInfo);
       setLoading(false);
       document.title = `${record.crew_name}_SickPay_${yearMonth}`;
@@ -118,7 +105,6 @@ export default function CrewSickPayStatementPrintPage() {
           yearMonth={yearMonth}
           sickPayAmount={data.sickPayAmount}
           nationality={data.nationality}
-          regularPayslip={data.regularPayslip}
           payoutRate={data.payoutRate}
         />
 
