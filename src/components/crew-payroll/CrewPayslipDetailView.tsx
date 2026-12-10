@@ -18,7 +18,12 @@ function chunkPad<T>(arr: T[], size: number): (T | null)[][] {
   return rows;
 }
 
-interface GridGroup { key: string; label: string; items: CrewPayslipItem[] }
+// CrewPayslipItem 전체가 아니라 그리드 표시에 필요한 필드만 받는다 — Sick Pay처럼 실제
+// crew_payslip_items 레코드가 아닌 합성 항목도 같은 그리드에 섞어 보여줄 수 있게 한다
+// (사용자 요청, 2026-12-10 — Allowance/Sick Pay를 Earnings/Deductions와 같은 가로 그리드
+// 형식으로 나란히 보여달라는 요청).
+interface GridItem { id: string; name: string; amount: number; standard_amount: number; payment_method?: 'ship_direct' | 'owner_billed' | null }
+interface GridGroup { key: string; label: string; items: GridItem[] }
 
 // Same fixed table format as the shore-staff payslip (EmployeePayslipDetailView) — a header
 // row listing item names next to a group label (Base Pay/Allowance/Deduction), amounts below,
@@ -232,37 +237,31 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
           </div>
         </div>
 
-        {/* Allowance/상병급여는 "Net Pay 외에 추가로 지급되는 돈"이라는 공통점이 있어
-            하나의 OTHER PAY 블록으로 묶는다(사용자 지시, 2026-12-10 — "Other Pay로 해서
-            Allowance나 Sick pay 같은걸 다 넣자"). 후불성 급여는 적립/누적 현황표가 따로
-            필요한 완전히 다른 성격이라 별도 섹션으로 유지한다(사용자 지시 — "후불성 급여는
-            별도고!!!"). */}
+        {/* Allowance/상병급여는 "Net Pay 외에 추가로 지급되는 돈"이라는 공통점이 있어 하나의
+            OTHER PAY 블록으로, Earnings/Deductions와 같은 가로 그리드 한 표 안에 나란히
+            보여준다(사용자 지시, 2026-12-10 — "Rehire Allowance | Sick Pay 이런 형식으로
+            가라고"). Sick Pay는 실제 crew_payslip_items 레코드가 아니라 합성 항목으로 같은
+            그리드에 섞는다. 후불성 급여는 적립/누적 현황표가 따로 필요한 완전히 다른 성격이라
+            별도 섹션으로 유지한다(사용자 지시 — "후불성 급여는 별도고!!!"). */}
         {(allowanceItems.length > 0 || sickPayAmount > 0) && (
-          <div style={{ marginTop: 10, border: '2px solid #000', padding: 8 }}>
+          <div style={{ marginTop: 10 }}>
             <div style={{ fontSize: 11, fontWeight: 700, margin: '0 0 4px', color: '#000', letterSpacing: 0.5 }}>OTHER PAY</div>
-
-            {allowanceItems.length > 0 && (
-              <div style={{ marginBottom: 8 }}>
-                <BorderedTable><PayGridTable groups={[{ key: 'allowance', label: 'Allowance', items: allowanceItems }]} totalLabel="Total Allowance" totalValue={allowanceTotal} daysServed={payslip.days_served} daysInMonth={payslip.days_in_month} /></BorderedTable>
-              </div>
-            )}
-
-            {sickPayAmount > 0 && (
-              <div style={{ marginBottom: 8 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, margin: '0 0 3px', color: '#000' }}>Sick Pay</div>
-                <div style={{ border: '1px solid #000', padding: '5px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 10.5 }}>Sick pay for this month (see sick pay statement for details)</span>
-                  <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(sickPayAmount)} {payslip.currency}</span>
-                </div>
-              </div>
-            )}
-
-            <div style={{ borderTop: '2px solid #000', background: '#e8e8e8', padding: '8px 12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>TOTAL OTHER PAY</span>
-                <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(allowanceTotal + sickPayAmount)} {payslip.currency}</span>
-              </div>
-            </div>
+            <BorderedTable>
+              <PayGridTable
+                groups={[{
+                  key: 'other-pay',
+                  label: 'Other Pay',
+                  items: [
+                    ...allowanceItems,
+                    ...(sickPayAmount > 0 ? [{ id: 'sick-pay', name: 'Sick Pay', amount: sickPayAmount, standard_amount: 0 }] : []),
+                  ],
+                }]}
+                totalLabel="Total Other Pay"
+                totalValue={allowanceTotal + sickPayAmount}
+                daysServed={payslip.days_served}
+                daysInMonth={payslip.days_in_month}
+              />
+            </BorderedTable>
           </div>
         )}
 
