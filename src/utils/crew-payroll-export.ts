@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx-js-style';
 import JSZip from 'jszip';
 import type { CrewPayrollLedgerData, CrewPayslipWithDetails, CrewPayslipItem } from '@/types/crew-payroll';
 import type { TemplateMatrix } from '@/lib/salary-template-matrix';
-import { exchangeRateService } from '@/services/exchange-rate.service';
+import { exchangeRateService, crewPayrollExchangeRateService } from '@/services/exchange-rate.service';
 
 // 직원 급여대장(employee-payroll-ledger-export.ts)과 같은 톤 — 옅은 회색 배경 + 공제 항목만
 // 빨간 글자로 구분.
@@ -452,7 +452,7 @@ export async function resolvePayoutRatesForPayslips(payslips: CrewPayslipWithDet
   await Promise.all(nationalities.map(async nat => {
     const currency = await exchangeRateService.getCurrencyForNationality(nat);
     if (!currency) { rateByNationality.set(nat, null); return; }
-    const rateInfo = await exchangeRateService.getLatestRateWithNote(currency.currency_code, yearMonth);
+    const rateInfo = await crewPayrollExchangeRateService.getLatestRateWithNote(currency.currency_code, yearMonth);
     rateByNationality.set(nat, rateInfo ? { currencyCode: currency.currency_code, rate: rateInfo.rate_to_usd, note: rateInfo.rate_basis_note } : null);
   }));
   for (const p of payslips) result.set(p.id, p.nationality ? (rateByNationality.get(p.nationality) ?? null) : null);

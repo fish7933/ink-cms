@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { CrewPayslipWithDetails, CrewPayslipItem } from '@/types/crew-payroll';
 import { getSalaryComponents } from '@/lib/salary-store';
 import { allowanceService } from '@/services/allowance.service';
-import { exchangeRateService } from '@/services/exchange-rate.service';
+import { exchangeRateService, crewPayrollExchangeRateService } from '@/services/exchange-rate.service';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 const ITEM_COLS = 4;
@@ -97,7 +97,7 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
       if (!payslip.nationality) return;
       const currency = await exchangeRateService.getCurrencyForNationality(payslip.nationality);
       if (!currency || cancelled) return;
-      const result = await exchangeRateService.getLatestRateWithNote(currency.currency_code, ym);
+      const result = await crewPayrollExchangeRateService.getLatestRateWithNote(currency.currency_code, ym);
       if (!cancelled && result) setPayoutRate({ currencyCode: currency.currency_code, rate: result.rate_to_usd, note: result.rate_basis_note });
     })();
     return () => { cancelled = true; };

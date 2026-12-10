@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { getCurrentUser } from '@/lib/store';
 import { sickPayService } from '@/services/sick-pay.service';
 import { crewPayrollService } from '@/services/crew-payroll.service';
-import { exchangeRateService } from '@/services/exchange-rate.service';
+import { exchangeRateService, crewPayrollExchangeRateService } from '@/services/exchange-rate.service';
 import { getCompanyInfo, type CompanyInfo } from '@/services/company-info.service';
 import { supabase } from '@/lib/supabase';
 import CrewSickPayStatementView from '@/components/crew-payroll/CrewSickPayStatementView';
@@ -62,7 +62,7 @@ export default function CrewSickPayStatementPrintPage() {
       if (nationality) {
         const currency = await exchangeRateService.getCurrencyForNationality(nationality);
         if (currency) {
-          const rateInfo = await exchangeRateService.getLatestRateWithNote(currency.currency_code, yearMonth);
+          const rateInfo = await crewPayrollExchangeRateService.getLatestRateWithNote(currency.currency_code, yearMonth);
           if (rateInfo) payoutRate = { currencyCode: currency.currency_code, rate: rateInfo.rate_to_usd, note: rateInfo.rate_basis_note };
         }
       }

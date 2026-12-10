@@ -336,6 +336,15 @@ export const defaultMenuStructure: MenuCategory[] = [
         order: 9,
         is_active: true,
       },
+      {
+        id: 'crew-payroll-exchange-rate',
+        label: '환율 관리',
+        path: '/crew-payroll-exchange-rate',
+        icon: 'Landmark',
+        roles: ['ship_manager'],
+        order: 10,
+        is_active: true,
+      },
     ],
   },
   {

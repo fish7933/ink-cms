@@ -45,6 +45,7 @@ const ManagementFeeCalculationPage = lazy(() => import('@/pages/ManagementFeeCal
 const ManagementFeeInvoicePage = lazy(() => import('@/pages/ManagementFeeInvoicePage'));
 const ManagementFeeInvoiceViewPage = lazy(() => import('@/pages/ManagementFeeInvoiceViewPage'));
 const ExchangeRateManagementPage = lazy(() => import('@/pages/ExchangeRateManagementPage'));
+const CrewPayrollExchangeRateManagementPage = lazy(() => import('@/pages/CrewPayrollExchangeRateManagementPage'));
 const ShorePositionsPage = lazy(() => import('@/pages/ShorePositionsPage'));
 const AllowanceItemsPage = lazy(() => import('@/pages/AllowanceItemsPage'));
 const AllowanceTemplatesPage = lazy(() => import('@/pages/AllowanceTemplatesPage'));
@@ -161,6 +162,7 @@ export const routeConfig: RouteEntry[] = [
   { path: '/management-fee-invoice', component: ManagementFeeInvoicePage },
   { path: '/management-fee-invoice/:ownerId/:yearMonth', component: ManagementFeeInvoiceViewPage },
   { path: '/exchange-rate-management', component: ExchangeRateManagementPage },
+  { path: '/crew-payroll-exchange-rate', component: CrewPayrollExchangeRateManagementPage },
   { path: '/shore-positions', component: ShorePositionsPage },
   { path: '/org-chart', component: OrgChartManagementPage },
   { path: '/document-types', component: DocumentTypesManagementPage },

@@ -1,0 +1,18 @@
+{
+  "선원 급여 환율 관리": "Crew Payroll Exchange Rate Management",
+  "청구서 환율(청구 관리 > 환율 관리)과는 별개의 환율입니다. 그 달 승선 중인 선원의 국적을 기준으로 필요한 통화를 자동으로 보여줍니다. 매월 한 번 입력해두면 선원 급여명세서/상병급여 내역서의 실지급액 환산에 자동으로 적용됩니다.": "This is separate from the invoice exchange rate (Billing > Exchange Rate Management). Automatically shows the currencies needed based on the nationalities of crew onboard that month. Enter rates once a month and they'll be applied automatically to the actual payout amount shown on crew payslips and sick pay statements.",
+  "월별 환율 (1 USD 당)": "Monthly Exchange Rate (per 1 USD)",
+  "불러오는 중...": "Loading...",
+  "통화": "Currency",
+  "환율 (1 USD = ?)": "Exchange Rate (1 USD = ?)",
+  "예: 1330": "e.g. 1330",
+  "저장 중...": "Saving...",
+  "저장": "Save",
+  "이 달에 값을 입력하지 않은 통화는 급여명세서 작성 시 가장 최근에 입력된 이전 달 환율을 대신 사용합니다. 그마저도 없으면 실지급액이 표시되지 않습니다.": "If a currency has no rate entered for this month, payslips will use the most recently entered rate from a previous month instead. If none exists at all, the actual payout amount will not be shown.",
+  "입력된 환율이 없습니다.": "No exchange rates entered.",
+  "저장 완료": "Saved",
+  "저장 실패": "Save failed",
+  "비고 (환율 기준)": "Notes (Rate Basis)",
+  "예: 12/5 KEB하나은행 최초고시 매매기준율": "e.g. 12/5 KEB Hana Bank's first-quoted base exchange rate",
+  "이 달에 승선 중인 선원이 없거나 국적 정보가 없어 필요한 통화가 없습니다.": "No currencies are needed — there are no crew onboard this month, or their nationality is not set."
+}
