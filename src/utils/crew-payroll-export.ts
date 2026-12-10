@@ -216,8 +216,25 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
   // 하선월의 (Lump Sum)도 여기 함께 보여준다 — Total Earnings/Net Pay 계산에서는 빠지고
   // (급여와는 별도로 정산되므로), 참고용으로 이번달 적립분과 함께 안내만 한다.
   const deferredItems = payslip.items.filter(i => i.payment_type === 'deferred_accrual' || i.payment_type === 'deferred_payout');
-  const deferredAccrualItems = deferredItems.filter(i => i.payment_type === 'deferred_accrual');
-  const deferredPayoutItems = deferredItems.filter(i => i.payment_type === 'deferred_payout');
+  // 하선월에는 같은 항목이 "(Accrued)"/"(Lump Sum)" 두 레코드로 나뉘지만 Total Accrued to
+  // Date가 같은 값이라 두 줄로 보여주면 중복이다(웹 뷰와 동일, 사용자 지시 2026-12-10) —
+  // 이름(접미사 뗀 기본명)별로 한 줄에 합친다.
+  const deferredRows = (() => {
+    const byName = new Map<string, { name: string; accrualAmount: number; accruedToDate: number; payoutAmount: number }>();
+    for (const item of deferredItems) {
+      const baseName = item.name.replace(/\s*\([^)]*\)\s*$/, '');
+      const row = byName.get(baseName) || { name: baseName, accrualAmount: 0, accruedToDate: 0, payoutAmount: 0 };
+      if (item.payment_type === 'deferred_accrual') {
+        row.accrualAmount = item.amount;
+        row.accruedToDate = item.accrued_to_date ?? item.amount;
+      } else if (item.payment_type === 'deferred_payout') {
+        row.payoutAmount = item.amount;
+        row.accruedToDate = item.accrued_to_date ?? item.amount;
+      }
+      byName.set(baseName, row);
+    }
+    return [...byName.values()];
+  })();
   const ratio = payslip.days_in_month > 0 ? Math.round((payslip.days_served / payslip.days_in_month) * 1000) / 10 : 0;
   const COLS = 4;
 
@@ -333,41 +350,21 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
     ]);
   }
 
-  if (deferredAccrualItems.length > 0) {
+  if (deferredRows.length > 0) {
     aoa.push(blankRow());
-    aoa.push(sectionHeader('DEFERRED PAY — Accrual Status'));
+    aoa.push(sectionHeader('DEFERRED PAY'));
     aoa.push([
-      cell('Item', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-      cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-      cell('Accrued This Month', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'right' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-      cell('Total Accrued to Date', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'right' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+      cell('Item', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'center' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+      cell('Accrued This Month', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'center' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+      cell('Total Accrued to Date', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'center' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+      cell('Paid Out This Month', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'center' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
     ]);
-    deferredAccrualItems.forEach(item => {
+    deferredRows.forEach(row => {
       aoa.push([
-        cell(item.name, { font: { sz: BASE_SZ }, border: formalBorder() }),
-        cell('', { border: formalBorder() }),
-        cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
-        cell(item.accrued_to_date ?? item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ, bold: true }, alignment: { horizontal: 'right' }, border: formalBorder() }),
-      ]);
-    });
-  }
-
-  if (deferredPayoutItems.length > 0) {
-    aoa.push(blankRow());
-    if (deferredAccrualItems.length === 0) aoa.push(sectionHeader('DEFERRED PAY'));
-    else aoa.push([cell('Deferred Pay — Lump Sum Paid Out This Month', { font: { bold: true, sz: BASE_SZ } }), cell('', {}), cell('', {}), cell('', {})]);
-    aoa.push([
-      cell('Item', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-      cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-      cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-      cell('Amount', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'right' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
-    ]);
-    deferredPayoutItems.forEach(item => {
-      aoa.push([
-        cell(item.name, { font: { sz: BASE_SZ }, border: formalBorder() }),
-        cell('', { border: formalBorder() }),
-        cell('', { border: formalBorder() }),
-        cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ, bold: true }, alignment: { horizontal: 'right' }, border: formalBorder() }),
+        cell(row.name, { font: { sz: BASE_SZ }, border: formalBorder() }),
+        cell(row.accrualAmount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
+        cell(row.accruedToDate, { numFmt: '#,##0', font: { sz: BASE_SZ, bold: true }, alignment: { horizontal: 'right' }, border: formalBorder() }),
+        cell(row.payoutAmount > 0 ? row.payoutAmount : '-', row.payoutAmount > 0 ? { numFmt: '#,##0', font: { sz: BASE_SZ, bold: true }, alignment: { horizontal: 'right' }, border: formalBorder() } : { font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
       ]);
     });
     aoa.push([

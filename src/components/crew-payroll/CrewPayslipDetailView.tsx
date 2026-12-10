@@ -123,6 +123,26 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
   // 하선월의 (Lump Sum)도 여기 함께 보여준다 — Total Earnings/Net Pay 계산에서는 빠지고
   // (급여와는 별도로 정산되므로), 참고용으로 이번달 적립분과 함께 안내만 한다.
   const deferredItems = payslip.items.filter(i => i.payment_type === 'deferred_accrual' || i.payment_type === 'deferred_payout');
+  // 하선월에는 같은 항목이 "(Accrued)"와 "(Lump Sum)" 두 레코드로 나뉘어 있지만, 둘 다
+  // Total Accrued to Date가 같은 값이라 두 줄로 보여주면 중복이다 — Paid Out This Month
+  // 칸이 이미 있으니 이름(접미사 뗀 기본명)별로 한 줄에 합친다(사용자 지시, 2026-12-10 —
+  // "DEFERRED PAY는 중복이 아닌지... Paid Out This Month가 있어서 해결이 되는게 아닌지").
+  const deferredRows = (() => {
+    const byName = new Map<string, { name: string; accrualAmount: number; accruedToDate: number; payoutAmount: number }>();
+    for (const item of deferredItems) {
+      const baseName = item.name.replace(/\s*\([^)]*\)\s*$/, '');
+      const row = byName.get(baseName) || { name: baseName, accrualAmount: 0, accruedToDate: 0, payoutAmount: 0 };
+      if (item.payment_type === 'deferred_accrual') {
+        row.accrualAmount = item.amount;
+        row.accruedToDate = item.accrued_to_date ?? item.amount;
+      } else if (item.payment_type === 'deferred_payout') {
+        row.payoutAmount = item.amount;
+        row.accruedToDate = item.accrued_to_date ?? item.amount;
+      }
+      byName.set(baseName, row);
+    }
+    return [...byName.values()];
+  })();
   // Earning/Deduction만으로 계산한 Net Pay를 별도 섹션으로 두고, 수당/후불성급여/상병급여는
   // 각각의 섹션으로 따로 계산해서 마지막에 전부 합산한 "송금 총액"을 보여준다(사용자 지시,
   // 2026-12-10 — "Earning과 deduction에 의한 Net Pay... 수당... 후불성 급여 총액... 상병
@@ -289,19 +309,19 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10 }}>
                 <thead>
                   <tr style={{ background: '#e8e8e8' }}>
-                    <th style={{ textAlign: 'left', padding: '3px 8px', fontWeight: 700, color: '#000', border: '1px solid #000' }}>Item</th>
+                    <th style={{ textAlign: 'center', padding: '3px 8px', fontWeight: 700, color: '#000', border: '1px solid #000' }}>Item</th>
                     <th style={{ textAlign: 'center', padding: '3px 8px', fontWeight: 700, color: '#000', border: '1px solid #000' }}>Accrued This Month</th>
                     <th style={{ textAlign: 'center', padding: '3px 8px', fontWeight: 700, color: '#000', border: '1px solid #000' }}>Total Accrued to Date</th>
                     <th style={{ textAlign: 'center', padding: '3px 8px', fontWeight: 700, color: '#000', border: '1px solid #000' }}>Paid Out This Month</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {deferredItems.map(item => (
-                    <tr key={item.id}>
-                      <td style={{ padding: '3px 8px', border: '1px solid #000' }}>{item.name}</td>
-                      <td style={{ padding: '3px 8px', textAlign: 'right', border: '1px solid #000', fontVariantNumeric: 'tabular-nums' }}>{item.payment_type === 'deferred_payout' ? '-' : fmt(item.amount)}</td>
-                      <td style={{ padding: '3px 8px', textAlign: 'right', border: '1px solid #000', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(item.accrued_to_date ?? item.amount)}</td>
-                      <td style={{ padding: '3px 8px', textAlign: 'right', border: '1px solid #000', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{item.payment_type === 'deferred_payout' ? fmt(item.amount) : '-'}</td>
+                  {deferredRows.map(row => (
+                    <tr key={row.name}>
+                      <td style={{ padding: '3px 8px', border: '1px solid #000' }}>{row.name}</td>
+                      <td style={{ padding: '3px 8px', textAlign: 'right', border: '1px solid #000', fontVariantNumeric: 'tabular-nums' }}>{fmt(row.accrualAmount)}</td>
+                      <td style={{ padding: '3px 8px', textAlign: 'right', border: '1px solid #000', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(row.accruedToDate)}</td>
+                      <td style={{ padding: '3px 8px', textAlign: 'right', border: '1px solid #000', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{row.payoutAmount > 0 ? fmt(row.payoutAmount) : '-'}</td>
                     </tr>
                   ))}
                   {deferredPayoutTotal > 0 && (
