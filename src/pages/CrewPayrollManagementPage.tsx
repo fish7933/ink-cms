@@ -757,11 +757,6 @@ export default function CrewPayrollManagementPage() {
                       <Button size="sm" variant="ghost" className="h-7 px-2 text-xs gap-1" onClick={() => window.open(`/print/crew-payslips/${p.id}`, '_blank')}>
                         <Printer className="w-3.5 h-3.5" />Print
                       </Button>
-                      {p.items.some(i => i.source === 'contract' && i.category === 'earning') && (
-                        <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Print allowance statement" onClick={() => window.open(`/print/allowance-statement/${p.id}`, '_blank')}>
-                          <FileText className="w-3.5 h-3.5" />
-                        </Button>
-                      )}
                     </div>
                   </td>
                 </tr>
@@ -799,6 +794,7 @@ export default function CrewPayrollManagementPage() {
                         </th>
                       ))}
                       <th className="text-right py-1 px-2 font-medium text-blue-700">Total</th>
+                      <th className="text-center py-1 px-2 font-medium text-blue-700">Statement</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -808,6 +804,11 @@ export default function CrewPayrollManagementPage() {
                         <td className="py-1 px-2 font-medium">{p.crew_name}</td>
                         {contractAllowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
                         <td className="py-1 px-2 text-right font-mono font-semibold text-blue-700">{fmt(rowContractAllowanceTotal(p))}</td>
+                        <td className="py-1 px-2 text-center">
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" title="Print allowance statement" onClick={() => window.open(`/print/allowance-statement/${p.id}`, '_blank')}>
+                            <FileText className="w-3.5 h-3.5 text-blue-700" />
+                          </Button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -816,6 +817,7 @@ export default function CrewPayrollManagementPage() {
                       <td className="py-1 px-2" colSpan={2}>Total</td>
                       {contractAllowanceOrder.map(name => <td key={name} className="py-1 px-2 text-right font-mono text-blue-700">{fmt(sumColumn(p => amountByName(p, name, false)))}</td>)}
                       <td className="py-1 px-2 text-right font-mono text-blue-700">{fmt(sumColumn(rowContractAllowanceTotal))}</td>
+                      <td className="py-1 px-2" />
                     </tr>
                   </tfoot>
                 </table>
