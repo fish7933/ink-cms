@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
-import { Printer, RefreshCw, FileSpreadsheet, Send, ExternalLink, Trash2, Wallet, CheckCircle2, Eye, History, Save, X, ChevronDown, ChevronRight } from 'lucide-react';
+import { Printer, RefreshCw, FileSpreadsheet, Send, ExternalLink, Trash2, Wallet, CheckCircle2, Eye, History, Save, X, ChevronDown, ChevronRight, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -757,6 +757,11 @@ export default function CrewPayrollManagementPage() {
                       <Button size="sm" variant="ghost" className="h-7 px-2 text-xs gap-1" onClick={() => window.open(`/print/crew-payslips/${p.id}`, '_blank')}>
                         <Printer className="w-3.5 h-3.5" />Print
                       </Button>
+                      {p.items.some(i => i.source === 'contract' && i.category === 'earning') && (
+                        <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title="Print allowance statement" onClick={() => window.open(`/print/allowance-statement/${p.id}`, '_blank')}>
+                          <FileText className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
                     </div>
                   </td>
                 </tr>
