@@ -44,7 +44,7 @@ function PayGridTable({ groups, totalLabel, totalValue, currency, daysServed, da
             <Fragment key={`${group.key}-${i}`}>
               <tr>
                 {i === 0 && <th className="group-label" rowSpan={rows.length * 2}>{group.label}</th>}
-                {row.map((item, j) => item ? <th key={item.id}>{item.name}{item.payment_method === 'owner_billed' ? ' (Owner Billed)' : ''}</th> : <th key={j} className="empty" />)}
+                {row.map((item, j) => item ? <th key={item.id}>{item.name}</th> : <th key={j} className="empty" />)}
               </tr>
               <tr>
                 {row.map((item, j) => item ? (
@@ -370,7 +370,7 @@ export default function CrewPayslipDetailView({ payslip, shipName, showTitle = t
         <div style={{ marginTop: 10, fontSize: 9.5, color: '#000', lineHeight: 1.55, border: '1px solid #000', padding: '6px 12px' }}>
           <div style={{ fontWeight: 700, color: '#000', marginBottom: 1 }}>Calculation Notes</div>
           <div>Base pay and deductions are pro-rated based on the vessel&apos;s salary template, for the actual period served this month ({payslip.period_start_date} ~ {payslip.period_end_date}, {payslip.days_served}/{payslip.days_in_month} days). Net Pay above (Wage) reflects only these two.</div>
-          <div>Other Pay groups contract allowance (items marked &quot;(Owner Billed)&quot; are advanced to the crew member by the company and billed separately to the shipowner afterward) and any sick pay for this month.</div>
+          <div>Other Pay groups contract allowance (some items are advanced to the crew member by the company and billed separately to the shipowner afterward) and any sick pay for this month.</div>
           {deferredItems.length > 0 && (
             <div>Deferred (leave-type) pay items accrue monthly and are withheld from Net Pay every month (see &quot;Deferred Pay&quot; above). The accumulated balance is paid out in a lump sum in the sign-off month, shown above as Deferred Pay Total.</div>
           )}

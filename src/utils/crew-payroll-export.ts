@@ -325,7 +325,7 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
     aoa.push([cell('Allowance', { font: { bold: true, sz: BASE_SZ } }), cell('', {}), cell('', {}), cell('', {})]);
     allowanceItems.forEach(item => {
       aoa.push([
-        cell(item.name + (item.payment_method === 'owner_billed' ? ' (Owner Billed)' : ''), { font: { sz: BASE_SZ }, border: formalBorder() }),
+        cell(item.name, { font: { sz: BASE_SZ }, border: formalBorder() }),
         cell('', { border: formalBorder() }),
         cell('Allowance', { font: { sz: BASE_SZ }, alignment: { horizontal: 'center' }, border: formalBorder() }),
         cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
@@ -413,7 +413,7 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
     { font: { sz: 8 } }
   ), cell('', {}), cell('', {}), cell('', {})]);
   aoa.push([cell(
-    'Allowance is set per the crew member\'s contract, separate from the salary template. Items marked "(Owner Billed)" are advanced to the crew member by the company and billed separately to the shipowner afterward.',
+    'Allowance is set per the crew member\'s contract, separate from the salary template. Some items are advanced to the crew member by the company and billed separately to the shipowner afterward.',
     { font: { sz: 8 } }
   ), cell('', {}), cell('', {}), cell('', {})]);
   if (deferredItems.length > 0) {
