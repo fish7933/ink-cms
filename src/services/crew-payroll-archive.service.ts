@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx-js-style';
 import { crewPayrollService } from '@/services/crew-payroll.service';
-import { buildCrewPayrollFullWorkbook, applyPrintFit, resolvePayoutRatesForPayslips } from '@/utils/crew-payroll-export';
+import { buildCrewPayrollFullWorkbook, applyPrintFit, resolvePayoutRatesForPayslips, resolveSickPayForPayslips } from '@/utils/crew-payroll-export';
 
 interface SaveFilePickerWindow extends Window {
   showSaveFilePicker?: (options: {
@@ -57,8 +57,11 @@ export const crewPayrollArchiveService = {
         crewPayrollService.getPayslipsForPeriod(ship.period_id),
       ]);
       if (!ledger || ledger.rows.length === 0) { skippedCount++; continue; }
-      const payoutRateByPayslipId = await resolvePayoutRatesForPayslips(payslips, yearMonth);
-      const workbook = buildCrewPayrollFullWorkbook(ledger, payslips, payoutRateByPayslipId);
+      const [payoutRateByPayslipId, sickPayByPayslipId] = await Promise.all([
+        resolvePayoutRatesForPayslips(payslips, yearMonth),
+        resolveSickPayForPayslips(payslips, yearMonth),
+      ]);
+      const workbook = buildCrewPayrollFullWorkbook(ledger, payslips, payoutRateByPayslipId, sickPayByPayslipId);
       const rawBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
       const buffer = await applyPrintFit(rawBuffer, workbook.SheetNames.length);
       const fileName = `${ship.ship_name}_${yearMonth}_Payroll.xlsx`.replace(/[/\\?%*:|"<>]/g, '');

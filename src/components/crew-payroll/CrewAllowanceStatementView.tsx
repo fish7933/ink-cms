@@ -14,7 +14,7 @@ interface Props {
 // "Allowance도 statement가 있어야 되지 않겠어???"). Owner Billed 항목도 회사가 선원에게 먼저
 // 지급하고 선주에게 나중에 청구하는 것이라 총액에 포함한다.
 export default function CrewAllowanceStatementView({ payslip, shipName, payoutRate }: Props) {
-  const yearMonth = payslip.period_year_month || payslip.created_at.slice(0, 7);
+  const yearMonth = payslip.period_year_month || payslip.period_start_date.slice(0, 7);
   const allowanceItems = payslip.items.filter(i => i.source === 'contract' && i.category === 'earning');
   const total = allowanceItems.reduce((s, i) => s + i.amount, 0);
 

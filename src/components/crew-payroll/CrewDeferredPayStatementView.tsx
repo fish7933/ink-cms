@@ -12,7 +12,7 @@ interface Props {
 // 공식 문서 톤(흑백, 굵은 테두리)을 쓴다. 승선 기간 내내 매달 공제로 유보됐다가 하선월에
 // 한 번에 지급되는 금액의 근거를 선원에게 보여준다(사용자 요청, 2026-12-10).
 export default function CrewDeferredPayStatementView({ payslip, shipName, payoutRate }: Props) {
-  const yearMonth = payslip.period_year_month || payslip.created_at.slice(0, 7);
+  const yearMonth = payslip.period_year_month || payslip.period_start_date.slice(0, 7);
   const payoutItems = payslip.items.filter(i => i.payment_type === 'deferred_payout');
   const total = payoutItems.reduce((s, i) => s + i.amount, 0);
 

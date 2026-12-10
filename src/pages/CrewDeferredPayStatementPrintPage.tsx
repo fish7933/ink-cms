@@ -30,7 +30,7 @@ export default function CrewDeferredPayStatementPrintPage() {
       ]);
       if (!detail) { setLoading(false); return; }
 
-      const yearMonth = detail.period_year_month || detail.created_at.slice(0, 7);
+      const yearMonth = detail.period_year_month || detail.period_start_date.slice(0, 7);
       if (detail.nationality) {
         const currency = await exchangeRateService.getCurrencyForNationality(detail.nationality);
         if (currency) {
