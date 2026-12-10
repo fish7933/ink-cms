@@ -75,7 +75,7 @@ export default function CrewAllowanceStatementView({ payslip, shipName, payoutRa
             <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(total)} USD</span>
           </div>
           {payoutRate && (
-            <div style={{ marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
+            <div style={{ marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>Actual Payout ({payoutRate.currencyCode}) @ {fmt(payoutRate.rate)} {payoutRate.currencyCode}/USD</span>
                 <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(total * payoutRate.rate))} {payoutRate.currencyCode}</span>

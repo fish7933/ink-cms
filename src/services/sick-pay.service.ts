@@ -23,9 +23,10 @@ function monthRange(yearMonth: string): { start: string; end: string } {
 }
 
 // 상병급여는 시작월/종결월을 일할계산으로 기본 산정한다(그 외 달은 기준 월액 그대로).
-// 시작월과 종결월이 같은 짧은 케이스도 처리한다.
-function defaultMonthlyAmount(record: CrewSickPayRecord, yearMonth: string): number {
-  const total = Number(record.monthly_amount);
+// 시작월과 종결월이 같은 짧은 케이스도 처리한다. daysServed/daysInMonth를 따로 꺼낼 수 있게
+// 해서, 급여명세서의 다른 항목들과 같은 "{월액} × {일수}/{그달총일수}" 계산식 표기에
+// 재사용한다(사용자 요청, 2026-12-10 — "계산식을 보여줘야지... 급여처럼").
+export function getMonthlyProrationInfo(record: CrewSickPayRecord, yearMonth: string): { daysServed: number; daysInMonth: number } {
   const dim = daysInMonth(yearMonth);
   const startYm = record.start_date.slice(0, 7);
   const closedYm = record.closed_date?.slice(0, 7);
@@ -33,14 +34,19 @@ function defaultMonthlyAmount(record: CrewSickPayRecord, yearMonth: string): num
   if (yearMonth === startYm) {
     const startDay = Number(record.start_date.slice(8, 10));
     const endDay = closedYm === yearMonth ? Number(record.closed_date!.slice(8, 10)) : dim;
-    const daysServed = Math.max(0, endDay - startDay + 1);
-    return Math.round(total * daysServed / dim);
+    return { daysServed: Math.max(0, endDay - startDay + 1), daysInMonth: dim };
   }
   if (closedYm === yearMonth) {
     const closedDay = Number(record.closed_date!.slice(8, 10));
-    return Math.round(total * closedDay / dim);
+    return { daysServed: closedDay, daysInMonth: dim };
   }
-  return total;
+  return { daysServed: dim, daysInMonth: dim };
+}
+
+function defaultMonthlyAmount(record: CrewSickPayRecord, yearMonth: string): number {
+  const total = Number(record.monthly_amount);
+  const { daysServed, daysInMonth: dim } = getMonthlyProrationInfo(record, yearMonth);
+  return Math.round(total * daysServed / dim);
 }
 
 async function attachDetails(records: CrewSickPayRecord[]): Promise<CrewSickPayRecordWithDetails[]> {

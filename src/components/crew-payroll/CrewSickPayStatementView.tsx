@@ -71,10 +71,10 @@ export default function CrewSickPayStatementView({ record, yearMonth, sickPayAmo
             <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(totalUsd)} {record.currency}</span>
           </div>
           {payoutRate && (
-            <div style={{ marginTop: 3, paddingTop: 3, borderTop: '1px solid #000', fontSize: 10.5 }}>
+            <div style={{ marginTop: 3, paddingTop: 3, borderTop: '1px solid #000' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Actual Payout ({payoutRate.currencyCode}) @ {fmt(payoutRate.rate)} {payoutRate.currencyCode}/USD</span>
-                <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(totalUsd * payoutRate.rate))} {payoutRate.currencyCode}</span>
+                <span style={{ fontWeight: 700, fontSize: 12, letterSpacing: 0.5 }}>Actual Payout ({payoutRate.currencyCode}) @ {fmt(payoutRate.rate)} {payoutRate.currencyCode}/USD</span>
+                <span style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.round(totalUsd * payoutRate.rate))} {payoutRate.currencyCode}</span>
               </div>
               {payoutRate.note && <div style={{ fontSize: 9, color: '#333', marginTop: 1 }}>Rate basis: {payoutRate.note}</div>}
             </div>

@@ -265,12 +265,12 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
     cell('Amount', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, alignment: { horizontal: 'right' }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
   ];
 
-  // Earning/Deduction/Net Pay는 하나로 묶인 계산 단위라 섹션 헤더 없이 연속으로 두고(웹 뷰와
-  // 동일, 사용자 지시 2026-12-10 — "Earning Deduction해서 Net pay까지가 한 덩어리로 묶여야
-  // 되는데 분리된 느낌임"), Allowance/Deferred Pay/Sick Pay는 각각 별개 섹션으로 분리한다.
-  aoa.push(sectionHeader('EARNINGS'));
-  if (baseItems.length === 0) {
-    aoa.push([cell('No earning items.', { font: { sz: BASE_SZ }, border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() })]);
+  // Earning과 Deduction을 별도 섹션으로 나누지 않고 REGULAR PAY 한 섹션으로 묶는다(웹 뷰와
+  // 동일, 사용자 지시 2026-12-10 — "EARNING과 DEDUCTION이 별도 테이블로 구분되어서 나오는데
+  // 이걸 REGULAR PAY로 묶어서"). Allowance/Deferred Pay/Sick Pay는 각각 별개 섹션으로 분리한다.
+  aoa.push(sectionHeader('WAGE'));
+  if (baseItems.length === 0 && deductionItems.length === 0) {
+    aoa.push([cell('No earning or deduction items.', { font: { sz: BASE_SZ }, border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() })]);
   }
   baseItems.forEach(item => {
     aoa.push([
@@ -280,37 +280,16 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
       cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
     ]);
   });
+  deductionItems.forEach(item => {
+    aoa.push([
+      cell(item.name + itemBasisSuffix(item, payslip.days_served, payslip.days_in_month), { font: { sz: BASE_SZ }, border: formalBorder() }),
+      cell('', { border: formalBorder() }),
+      cell('Deduction', { font: { sz: BASE_SZ }, alignment: { horizontal: 'center' }, border: formalBorder() }),
+      cell(-item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
+    ]);
+  });
   aoa.push([
-    cell('EARNINGS TOTAL', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
-    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
-    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
-    cell(payslip.base_amount, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
-  ]);
-  aoa.push([cell('', {}), cell('', {}), cell('', {}), cell('', {})]);
-
-  aoa.push(sectionHeader('DEDUCTIONS'));
-  if (deductionItems.length === 0) {
-    aoa.push([cell('No deduction items.', { font: { sz: BASE_SZ }, border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() }), cell('', { border: formalBorder() })]);
-  } else {
-    deductionItems.forEach(item => {
-      aoa.push([
-        cell(item.name + itemBasisSuffix(item, payslip.days_served, payslip.days_in_month), { font: { sz: BASE_SZ }, border: formalBorder() }),
-        cell('', { border: formalBorder() }),
-        cell('Deduction', { font: { sz: BASE_SZ }, alignment: { horizontal: 'center' }, border: formalBorder() }),
-        cell(item.amount, { numFmt: '#,##0', font: { sz: BASE_SZ }, alignment: { horizontal: 'right' }, border: formalBorder() }),
-      ]);
-    });
-  }
-  aoa.push([
-    cell('DEDUCTIONS TOTAL', { font: { bold: true, sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
-    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
-    cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
-    cell(payslip.total_deduction, { numFmt: '#,##0', font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true }) }),
-  ]);
-  aoa.push([cell('', {}), cell('', {}), cell('', {}), cell('', {})]);
-
-  aoa.push([
-    cell('NET PAY (Earnings − Deductions)', { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
+    cell('NET PAY', { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
     cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
     cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
     cell(`${basePayNet.toLocaleString('en-US')} ${payslip.currency}`, { font: { bold: true, sz: 12 }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: true }) }),
@@ -400,13 +379,6 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
   }
 
   aoa.push(blankRow());
-  {
-    const notes: string[] = [`Net Pay ${basePayNet.toLocaleString('en-US')}`];
-    if (allowanceTotal > 0) notes.push(`Allowance ${allowanceTotal.toLocaleString('en-US')}`);
-    if (deferredPayoutTotal > 0) notes.push(`Deferred Pay ${deferredPayoutTotal.toLocaleString('en-US')}`);
-    if (sickPayAmount > 0) notes.push(`Sick Pay ${sickPayAmount.toLocaleString('en-US')}`);
-    aoa.push([cell(notes.join(' + '), { font: { sz: 8 } }), cell('', {}), cell('', {}), cell('', {})]);
-  }
   const showTotalPayout = payslip.currency === 'USD' && !!payoutRate;
   aoa.push([
     cell('TOTAL REMITTANCE', { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickTop: true, thickBottom: !showTotalPayout }) }),
@@ -416,10 +388,10 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
   ]);
   if (showTotalPayout && payoutRate) {
     aoa.push([
-      cell(`Actual Payout (${payoutRate.currencyCode}) @ ${payoutRate.rate.toLocaleString('en-US')} ${payoutRate.currencyCode}/USD`, { font: { sz: BASE_SZ }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: !payoutRate.note }) }),
+      cell(`Actual Payout (${payoutRate.currencyCode}) @ ${payoutRate.rate.toLocaleString('en-US')} ${payoutRate.currencyCode}/USD`, { font: { bold: true, sz: 12 }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: !payoutRate.note }) }),
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: !payoutRate.note }) }),
       cell('', { fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: !payoutRate.note }) }),
-      cell(`${Math.round(totalRemittance * payoutRate.rate).toLocaleString('en-US')} ${payoutRate.currencyCode}`, { font: { bold: true, sz: BASE_SZ }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: !payoutRate.note }) }),
+      cell(`${Math.round(totalRemittance * payoutRate.rate).toLocaleString('en-US')} ${payoutRate.currencyCode}`, { font: { bold: true, sz: 12 }, alignment: { horizontal: 'right' }, fill: { fgColor: { rgb: FORMAL_FILL } }, border: formalBorder({ thickBottom: !payoutRate.note }) }),
     ]);
     if (payoutRate.note) {
       aoa.push([
@@ -440,7 +412,7 @@ function buildPayslipWorksheet(payslip: CrewPayslipWithDetails, shipName: string
   aoa.push(blankRow());
   aoa.push([cell('Calculation Notes', { font: { bold: true, sz: BASE_SZ } }), cell('', {}), cell('', {}), cell('', {})]);
   aoa.push([cell(
-    `Base pay and deductions are pro-rated based on the vessel's salary template, for the actual period served this month (${payslip.period_start_date} ~ ${payslip.period_end_date}, ${payslip.days_served}/${payslip.days_in_month} days). Net Pay above reflects only these two.`,
+    `Base pay and deductions are pro-rated based on the vessel's salary template, for the actual period served this month (${payslip.period_start_date} ~ ${payslip.period_end_date}, ${payslip.days_served}/${payslip.days_in_month} days). Net Pay above (Wage) reflects only these two.`,
     { font: { sz: 8 } }
   ), cell('', {}), cell('', {}), cell('', {})]);
   aoa.push([cell(
