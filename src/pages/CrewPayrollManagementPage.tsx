@@ -20,7 +20,9 @@ import { supervisorService } from '@/services/supervisor.service';
 import { crewPayrollService, type UnconfirmedContractCrewRow } from '@/services/crew-payroll.service';
 import { sickPayService } from '@/services/sick-pay.service';
 import { exportCrewPayrollLedgerToExcel } from '@/utils/crew-payroll-export';
+import { exchangeRateService, crewPayrollExchangeRateService } from '@/services/exchange-rate.service';
 import CrewPayslipDetailView from '@/components/crew-payroll/CrewPayslipDetailView';
+import CrewAllowanceStatementView from '@/components/crew-payroll/CrewAllowanceStatementView';
 import SalaryTemplateMatrixTable from '@/components/salary/SalaryTemplateMatrixTable';
 import type { Ship } from '@/lib/store';
 import type { SalaryTemplateWithItems, SalaryComponent } from '@/lib/salary-store';
@@ -75,6 +77,9 @@ export default function CrewPayrollManagementPage() {
   const [exporting, setExporting] = useState(false);
 
   const [viewingPayslip, setViewingPayslip] = useState<CrewPayslipWithDetails | null>(null);
+  // Allowance Statement는 새 탭 대신 모달로 보여준다(사용자 지시, 2026-12-10).
+  const [viewingAllowanceStatement, setViewingAllowanceStatement] = useState<CrewPayslipWithDetails | null>(null);
+  const [allowanceStatementPayoutRate, setAllowanceStatementPayoutRate] = useState<{ currencyCode: string; rate: number; note: string | null } | null>(null);
   const [template, setTemplate] = useState<SalaryTemplateWithItems | null>(null);
   const [components, setComponents] = useState<SalaryComponent[]>([]);
   const [ranks, setRanks] = useState<Rank[]>([]);
@@ -361,6 +366,16 @@ export default function CrewPayrollManagementPage() {
     } finally {
       setHistoryLoading(false);
     }
+  };
+
+  const openAllowanceStatement = async (p: CrewPayslipWithDetails) => {
+    setViewingAllowanceStatement(p);
+    setAllowanceStatementPayoutRate(null);
+    if (!p.nationality) return;
+    const currency = await exchangeRateService.getCurrencyForNationality(p.nationality);
+    if (!currency) return;
+    const rateInfo = await crewPayrollExchangeRateService.getLatestRateWithNote(currency.currency_code, yearMonth);
+    if (rateInfo) setAllowanceStatementPayoutRate({ currencyCode: currency.currency_code, rate: rateInfo.rate_to_usd, note: rateInfo.rate_basis_note });
   };
 
   const openDeferredPayoutHistory = async (payslip: CrewPayslipWithDetails, item: CrewPayslipItem) => {
@@ -805,7 +820,7 @@ export default function CrewPayrollManagementPage() {
                         {contractAllowanceOrder.map((name, i) => renderAmountCell(p, name, false, i === 0))}
                         <td className="py-1 px-2 text-right font-mono font-semibold text-blue-700">{fmt(rowContractAllowanceTotal(p))}</td>
                         <td className="py-1 px-2 text-center">
-                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" title="Print allowance statement" onClick={() => window.open(`/print/allowance-statement/${p.id}`, '_blank')}>
+                          <Button size="sm" variant="ghost" className="h-6 w-6 p-0" title="View allowance statement" onClick={() => openAllowanceStatement(p)}>
                             <FileText className="w-3.5 h-3.5 text-blue-700" />
                           </Button>
                         </td>
@@ -1073,6 +1088,26 @@ export default function CrewPayrollManagementPage() {
               <CrewPayslipDetailView payslip={viewingPayslip} shipName={ships.find(s => s.id === shipId)?.name} showTitle={false} />
               <div className="flex justify-end gap-2 pt-3">
                 <Button size="sm" variant="outline" className="gap-1.5" onClick={() => window.open(`/print/crew-payslips/${viewingPayslip.id}`, '_blank')}>
+                  <Printer className="w-3.5 h-3.5" />Print
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!viewingAllowanceStatement} onOpenChange={o => !o && setViewingAllowanceStatement(null)}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base">
+              {viewingAllowanceStatement?.crew_name}{viewingAllowanceStatement?.rank_code ? ` · ${viewingAllowanceStatement.rank_code}${viewingAllowanceStatement.rank_grade ? `(${viewingAllowanceStatement.rank_grade})` : ''}` : ''} — {yearMonth} Allowance Statement
+            </DialogTitle>
+          </DialogHeader>
+          {viewingAllowanceStatement && (
+            <div className="py-1">
+              <CrewAllowanceStatementView payslip={viewingAllowanceStatement} shipName={ships.find(s => s.id === shipId)?.name} payoutRate={allowanceStatementPayoutRate} />
+              <div className="flex justify-end gap-2 pt-3">
+                <Button size="sm" variant="outline" className="gap-1.5" onClick={() => window.open(`/print/allowance-statement/${viewingAllowanceStatement.id}`, '_blank')}>
                   <Printer className="w-3.5 h-3.5" />Print
                 </Button>
               </div>
