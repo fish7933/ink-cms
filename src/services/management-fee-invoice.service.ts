@@ -619,7 +619,11 @@ export const managementFeeInvoiceService = {
         const feeKey = mgmtFeePeriodId ? `${mgmtFeePeriodId}::${p.crew_member_id}` : '';
         const feeRec = feeKey ? (feeByPeriodCrew.get(feeKey) || {}) : {};
         const salaryRec = salaryItemsByPayslip.get(p.id) || {};
-        const isFirstEver = !!embarkRecord && firstEmbarkByShipCrew.get(`${shipId}::${p.crew_member_id}`) === embarkRecord.embark_date;
+        // embarkInMonth도 같이 봐야 한다 — 승선월~하선월이 두 달에 걸친 경우 두 달의 명세서가
+        // 같은 embarkation_record_id(=같은 embark_date)를 참조하므로, embarkInMonth 없이
+        // 날짜만 비교하면 하선월에도 "신규"가 잘못 붙는다(실데이터로 발견, 2026-12-21 — GREEN
+        // ONE YUDA ISKANDAR 11월 승선/12월 하선 케이스에서 양쪽 다 "신규"로 나옴).
+        const isFirstEver = embarkInMonth && !!embarkRecord && firstEmbarkByShipCrew.get(`${shipId}::${p.crew_member_id}`) === embarkRecord.embark_date;
 
         const baseRow: ManagementFeeInvoiceCrewSalaryRow = {
           crew_member_id: p.crew_member_id,
