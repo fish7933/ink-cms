@@ -20,6 +20,7 @@
   "관리비 템플릿 관리": "Management Fee Template Management",
   "템플릿 추가": "Add Template",
   "관리비 템플릿 추가": "Add Management Fee Template",
+  "청구서 양식 AI 초안": "AI Invoice Template Draft",
   "등록된 관리비 템플릿이 없습니다.": "No management fee templates registered.",
   "{{count}}개 선택됨": "{{count}} selected",
   "확인 중...": "Checking...",

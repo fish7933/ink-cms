@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Edit2, Trash2, Eye, RefreshCw, ClipboardList, Copy } from 'lucide-react';
+import { Plus, Edit2, Trash2, Eye, RefreshCw, ClipboardList, Copy, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -209,9 +209,14 @@ export default function ManagementFeeTemplatesPage() {
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base">{tr('관리비 템플릿 관리')}</CardTitle>
                 {permissions.canCreate && (
-                  <Button size="sm" className="gap-1.5 h-8" onClick={() => openNewTab('/management-fee/templates/new', tr('관리비 템플릿 추가'))}>
-                    <Plus className="h-4 w-4" />{tr('템플릿 추가')}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" variant="outline" className="gap-1.5 h-8" onClick={() => openNewTab('/invoice-document-templates/ai-draft', tr('청구서 양식 AI 초안'))}>
+                      <Sparkles className="h-4 w-4" />{tr('청구서 양식 AI 초안')}
+                    </Button>
+                    <Button size="sm" className="gap-1.5 h-8" onClick={() => openNewTab('/management-fee/templates/new', tr('관리비 템플릿 추가'))}>
+                      <Plus className="h-4 w-4" />{tr('템플릿 추가')}
+                    </Button>
+                  </div>
                 )}
               </div>
             </CardHeader>
