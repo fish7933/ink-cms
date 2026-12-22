@@ -125,6 +125,9 @@ dependencies:
   dompurify:
     specifier: ^3.4.12
     version: 3.4.12
+  expr-eval:
+    specifier: 2.0.2
+    version: 2.0.2
   i18next:
     specifier: ^26.4.5
     version: 26.5.4(typescript@5.9.3)
@@ -3649,6 +3652,10 @@ packages:
   /exit-on-epipe@1.0.1:
     resolution: {integrity: sha512-h2z5mrROTxce56S+pnvAV890uu7ls7f1kEvVGJbw1OlFH3/mlJ5bkXu0KRyW94v37zzHPiUd55iLn3DA7TjWpw==}
     engines: {node: '>=0.8'}
+    dev: false
+
+  /expr-eval@2.0.2:
+    resolution: {integrity: sha512-4EMSHGOPSwAfBiibw3ndnP0AvjDWLsMvGOvWEZ2F96IGk0bIVdjQisOHxReSkE13mHcfbuCiXw+G4y0zv6N8Eg==}
     dev: false
 
   /fast-deep-equal@3.1.3:

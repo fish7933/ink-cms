@@ -9,10 +9,15 @@ import { useToast } from '@/hooks/use-toast';
 import { useTabContext } from '@/contexts/TabContext';
 import { getCompanyInfo } from '@/services/company-info.service';
 import { getBankAccounts } from '@/services/accounting-bank-account.service';
-import { managementFeeInvoiceService, type ManagementFeeInvoiceData, type ManagementFeeInvoiceSettings } from '@/services/management-fee-invoice.service';
+import { managementFeeInvoiceService, type ManagementFeeInvoiceData, type ManagementFeeInvoiceSettings, type ManagementFeeInvoiceCrewSalaryRow } from '@/services/management-fee-invoice.service';
 import type { ManagementFeeLedgerActualCostEntry } from '@/services/management-fee-calc.service';
 import { exportManagementFeeInvoiceToExcel, DETAIL_GROUPS } from '@/utils/management-fee-invoice-export';
 import { buildActualCostEntriesByShip } from '@/pages/ManagementFeeInvoicePage';
+import { invoiceTemplateService } from '@/services/invoice-template.service';
+import { sortFieldsByDisplayOrder, renderRowTableSection } from '@/services/invoice-fields/render-section';
+import { InvoiceTemplateRendererSection } from '@/components/invoice-template/InvoiceTemplateRenderer';
+import { CoverSummarySectionView } from '@/components/invoice-template/CoverSummarySectionView';
+import type { InvoiceDocumentTemplateWithSections, ActualCostEntryContext, FleetGroupContext } from '@/services/invoice-fields/types';
 import type { BankAccountWithBalance } from '@/types/accounting';
 import type { CompanyInfo } from '@/services/company-info.service';
 import { useTranslation } from 'react-i18next';
@@ -38,6 +43,7 @@ export default function ManagementFeeInvoiceViewPage() {
   const [companyInfo, setCompanyInfo] = useState<CompanyInfo | null>(null);
   const [bankAccounts, setBankAccounts] = useState<BankAccountWithBalance[]>([]);
   const [actualCostEntriesByShip, setActualCostEntriesByShip] = useState<Record<string, ManagementFeeLedgerActualCostEntry[]>>({});
+  const [template, setTemplate] = useState<InvoiceDocumentTemplateWithSections | null>(null);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -45,16 +51,18 @@ export default function ManagementFeeInvoiceViewPage() {
     (async () => {
       setLoading(true);
       try {
-        const [s, d, info, accounts] = await Promise.all([
+        const [s, d, info, accounts, tpl] = await Promise.all([
           managementFeeInvoiceService.getInvoiceSettings(ownerId, yearMonth),
           managementFeeInvoiceService.getInvoiceData(ownerId, yearMonth),
           getCompanyInfo(),
           getBankAccounts(),
+          invoiceTemplateService.getPublishedTemplateForOwner(ownerId),
         ]);
         setSettings(s);
         setData(d);
         setCompanyInfo(info);
         setBankAccounts(accounts);
+        setTemplate(tpl);
         if (d) setActualCostEntriesByShip(await buildActualCostEntriesByShip(d));
       } finally {
         setLoading(false);
@@ -143,28 +151,108 @@ export default function ManagementFeeInvoiceViewPage() {
         </Alert>
       )}
 
-      <Tabs defaultValue="cover">
-        <TabsList className="h-9">
-          <TabsTrigger value="cover" className="text-xs">{t('표지')}</TabsTrigger>
-          <TabsTrigger value="salary" className="text-xs">{t('급여&수당')}</TabsTrigger>
-          <TabsTrigger value="detail" className="text-xs">{t('비용상세내역')}</TabsTrigger>
-          <TabsTrigger value="actualcost" className="text-xs">{t('승하선 비용상세')}</TabsTrigger>
-        </TabsList>
+      {template ? (
+        <TemplatedInvoiceView
+          data={data}
+          template={template}
+          docNumber={settings?.doc_number || '-'}
+          companyInfo={companyInfo}
+          usdAccount={usdAccount}
+          krwAccount={krwAccount}
+          actualCostEntriesByShip={actualCostEntriesByShip}
+        />
+      ) : (
+        <Tabs defaultValue="cover">
+          <TabsList className="h-9">
+            <TabsTrigger value="cover" className="text-xs">{t('표지')}</TabsTrigger>
+            <TabsTrigger value="salary" className="text-xs">{t('급여&수당')}</TabsTrigger>
+            <TabsTrigger value="detail" className="text-xs">{t('비용상세내역')}</TabsTrigger>
+            <TabsTrigger value="actualcost" className="text-xs">{t('승하선 비용상세')}</TabsTrigger>
+          </TabsList>
 
-        <TabsContent value="cover" className="mt-3">
-          <CoverSheetView data={data} docNumber={settings?.doc_number || '-'} companyInfo={companyInfo} usdAccount={usdAccount} krwAccount={krwAccount} />
-        </TabsContent>
-        <TabsContent value="salary" className="mt-3">
-          <CrewSalaryDetailSheetView data={data} />
-        </TabsContent>
-        <TabsContent value="detail" className="mt-3">
-          <DetailSheetView data={data} />
-        </TabsContent>
-        <TabsContent value="actualcost" className="mt-3">
-          <ActualCostSheetView data={data} actualCostEntriesByShip={actualCostEntriesByShip} />
-        </TabsContent>
-      </Tabs>
+          <TabsContent value="cover" className="mt-3">
+            <CoverSheetView data={data} docNumber={settings?.doc_number || '-'} companyInfo={companyInfo} usdAccount={usdAccount} krwAccount={krwAccount} />
+          </TabsContent>
+          <TabsContent value="salary" className="mt-3">
+            <CrewSalaryDetailSheetView data={data} />
+          </TabsContent>
+          <TabsContent value="detail" className="mt-3">
+            <DetailSheetView data={data} />
+          </TabsContent>
+          <TabsContent value="actualcost" className="mt-3">
+            <ActualCostSheetView data={data} actualCostEntriesByShip={actualCostEntriesByShip} />
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
+  );
+}
+
+// 선주에게 발행된(published) 문서 템플릿이 있으면 하드코딩 탭 대신 이걸로 렌더링한다 —
+// 템플릿이 없는 선주는 기존 하드코딩 경로(위)를 그대로 쓴다(한 번의 월마감 주기 동안
+// 공존시키기로 한 전환 방식, 계획서 §4.4).
+function TemplatedInvoiceView({
+  data, template, docNumber, companyInfo, usdAccount, krwAccount, actualCostEntriesByShip,
+}: {
+  data: ManagementFeeInvoiceData;
+  template: InvoiceDocumentTemplateWithSections;
+  docNumber: string;
+  companyInfo: CompanyInfo | null;
+  usdAccount: BankAccountWithBalance | null;
+  krwAccount: BankAccountWithBalance | null;
+  actualCostEntriesByShip: Record<string, ManagementFeeLedgerActualCostEntry[]>;
+}) {
+  const sections = [...template.sections].filter(s => s.is_active).sort((a, b) => a.display_order - b.display_order);
+  const shipsWithCrew = data.ships.filter(s => s.crew_salary_rows.length > 0);
+  const salaryContexts: ManagementFeeInvoiceCrewSalaryRow[] = shipsWithCrew.flatMap(s => s.crew_salary_rows);
+  const actualCostContexts: ActualCostEntryContext[] = data.ships.flatMap(ship => (actualCostEntriesByShip[ship.ship_id] || []).map(e => ({ ...e, ship_name: ship.ship_name })));
+  const fleetGroupContexts: FleetGroupContext[] = data.ships.map(s => ({ ship_name: s.ship_name, fleet_group: s.fleet_group }));
+  const defaultTab = sections[0]?.section_key;
+
+  return (
+    <Tabs defaultValue={defaultTab}>
+      <TabsList className="h-9">
+        {sections.map(s => <TabsTrigger key={s.section_key} value={s.section_key} className="text-xs">{s.title}</TabsTrigger>)}
+      </TabsList>
+      {sections.map(section => (
+        <TabsContent key={section.section_key} value={section.section_key} className="mt-3">
+          {section.section_type === 'cover_summary' ? (
+            <CoverSummarySectionView
+              ownerName={data.owner_name}
+              yearMonth={data.year_month}
+              docNumber={docNumber}
+              companyInfo={companyInfo}
+              usdAccount={usdAccount}
+              krwAccount={krwAccount}
+              krwRateToUsd={data.krw_rate_to_usd}
+              fields={sortFieldsByDisplayOrder(section.fields)}
+              rows={renderRowTableSection(sortFieldsByDisplayOrder(section.fields), data.ships, 'ship_summary')}
+              shipCount={data.ships.length}
+            />
+          ) : section.row_context === 'crew_salary_row' ? (
+            <InvoiceTemplateRendererSection
+              section={section}
+              contexts={salaryContexts}
+              groupKeyOf={(r: ManagementFeeInvoiceCrewSalaryRow) => r.ship_name}
+              emptyLabel="급여 내역이 없습니다."
+            />
+          ) : section.row_context === 'ship_totals' ? (
+            <InvoiceTemplateRendererSection
+              section={section}
+              contexts={data.ships}
+              columnLabelOf={s => s.ship_name}
+              emptyLabel="데이터가 없습니다."
+            />
+          ) : section.row_context === 'actual_cost_entry' ? (
+            <InvoiceTemplateRendererSection section={section} contexts={actualCostContexts} emptyLabel="실비 기록이 없습니다." />
+          ) : section.row_context === 'fleet_group' ? (
+            <InvoiceTemplateRendererSection section={section} contexts={fleetGroupContexts} emptyLabel="선박이 없습니다." />
+          ) : (
+            <InvoiceTemplateRendererSection section={section} contexts={data.ships} emptyLabel="데이터가 없습니다." />
+          )}
+        </TabsContent>
+      ))}
+    </Tabs>
   );
 }
 
