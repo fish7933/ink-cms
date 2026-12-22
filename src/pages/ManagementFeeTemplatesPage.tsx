@@ -210,8 +210,8 @@ export default function ManagementFeeTemplatesPage() {
                 <CardTitle className="text-base">{tr('관리비 템플릿 관리')}</CardTitle>
                 {permissions.canCreate && (
                   <div className="flex items-center gap-2">
-                    <Button size="sm" variant="outline" className="gap-1.5 h-8" onClick={() => openNewTab('/invoice-document-templates/ai-draft', tr('청구서 양식 AI 초안'))}>
-                      <Sparkles className="h-4 w-4" />{tr('청구서 양식 AI 초안')}
+                    <Button size="sm" variant="outline" className="gap-1.5 h-8" onClick={() => openNewTab('/invoice-document-templates', tr('청구서 템플릿 관리'))}>
+                      <Sparkles className="h-4 w-4" />{tr('청구서 템플릿 관리')}
                     </Button>
                     <Button size="sm" className="gap-1.5 h-8" onClick={() => openNewTab('/management-fee/templates/new', tr('관리비 템플릿 추가'))}>
                       <Plus className="h-4 w-4" />{tr('템플릿 추가')}

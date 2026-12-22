@@ -45,6 +45,8 @@ const ManagementFeeCalculationPage = lazy(() => import('@/pages/ManagementFeeCal
 const ManagementFeeInvoicePage = lazy(() => import('@/pages/ManagementFeeInvoicePage'));
 const ManagementFeeInvoiceViewPage = lazy(() => import('@/pages/ManagementFeeInvoiceViewPage'));
 const InvoiceTemplateAiDraftPage = lazy(() => import('@/pages/InvoiceTemplateAiDraftPage'));
+const InvoiceTemplateEditorPage = lazy(() => import('@/pages/InvoiceTemplateEditorPage'));
+const InvoiceDocumentTemplatesPage = lazy(() => import('@/pages/InvoiceDocumentTemplatesPage'));
 const ExchangeRateManagementPage = lazy(() => import('@/pages/ExchangeRateManagementPage'));
 const CrewPayrollExchangeRateManagementPage = lazy(() => import('@/pages/CrewPayrollExchangeRateManagementPage'));
 const ShorePositionsPage = lazy(() => import('@/pages/ShorePositionsPage'));
@@ -162,8 +164,11 @@ export const routeConfig: RouteEntry[] = [
   { path: '/management-fee-calculation', component: ManagementFeeCalculationPage },
   { path: '/management-fee-invoice', component: ManagementFeeInvoicePage },
   { path: '/management-fee-invoice/:ownerId/:yearMonth', component: ManagementFeeInvoiceViewPage },
-  // 메뉴에는 안 올림 — 관리비 템플릿 관리(ManagementFeeTemplatesPage)의 버튼으로만 접근
+  { path: '/invoice-document-templates', component: InvoiceDocumentTemplatesPage },
+  // 메뉴에는 안 올림 — 청구서 템플릿 관리(InvoiceDocumentTemplatesPage)의 버튼으로만 접근
+  { path: '/invoice-document-templates/new', component: InvoiceTemplateEditorPage },
   { path: '/invoice-document-templates/ai-draft', component: InvoiceTemplateAiDraftPage },
+  { path: '/invoice-document-templates/:id/edit', component: InvoiceTemplateEditorPage },
   { path: '/exchange-rate-management', component: ExchangeRateManagementPage },
   { path: '/crew-payroll-exchange-rate', component: CrewPayrollExchangeRateManagementPage },
   { path: '/shore-positions', component: ShorePositionsPage },

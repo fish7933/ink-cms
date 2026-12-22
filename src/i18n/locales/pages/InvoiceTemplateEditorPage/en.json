@@ -1,0 +1,20 @@
+{
+  "템플릿을 찾을 수 없습니다.": "Template not found.",
+  "불러오는 중...": "Loading...",
+  "선주를 선택하세요.": "Select an owner.",
+  "템플릿 이름을 입력하세요.": "Enter a template name.",
+  "청구서 템플릿 수정": "Edit Invoice Template",
+  "청구서 템플릿 만들기": "Create Invoice Template",
+  "기본 정보": "Basic Information",
+  "선주": "Owner",
+  "선주 선택": "Select owner",
+  "템플릿 이름": "Template name",
+  "상태": "Status",
+  "발행됨": "Published",
+  "임시저장": "Save as draft",
+  "취소": "Cancel",
+  "저장 중...": "Saving...",
+  "저장 후 발행": "Save and publish",
+  "템플릿을 저장하고 발행했습니다.": "Template saved and published.",
+  "템플릿을 저장했습니다.": "Template saved."
+}

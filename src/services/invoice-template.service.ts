@@ -88,6 +88,12 @@ export const invoiceTemplateService = {
     return true;
   },
 
+  async unpublishTemplate(id: string): Promise<boolean> {
+    const { error } = await supabase.from('invoice_document_templates').update({ status: 'draft' }).eq('id', id);
+    if (error) { console.error('Error unpublishing invoice document template:', error); return false; }
+    return true;
+  },
+
   async deleteTemplate(id: string): Promise<boolean> {
     const { error } = await supabase.from('invoice_document_templates').delete().eq('id', id);
     if (error) { console.error('Error deleting invoice document template:', error); return false; }

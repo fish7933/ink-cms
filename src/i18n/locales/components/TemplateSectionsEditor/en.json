@@ -1,0 +1,17 @@
+{
+  "AI가 매칭하지 못한 부분": "Parts AI could not match",
+  "섹션 제목": "Section title",
+  "열 이름": "Column name",
+  "그룹": "Group",
+  "필드 선택": "Select field",
+  "— 수식으로 계산 —": "— Compute with a formula —",
+  "고정": "Frozen",
+  "굵게": "Bold",
+  "합계강조": "Total highlight",
+  "숨김": "Hidden",
+  "수식에서만 쓰고 화면/엑셀에는 이 열 자체를 표시하지 않음": "Used only in formulas — this column itself is not shown on screen or in Excel",
+  "AI 힌트": "AI hint",
+  "수식 — 이 섹션의 앞선 열들의 field_key를 사용 (예: col_{{si}}_0 + col_{{si}}_1)": "Formula — use the field_key of earlier columns in this section (e.g. col_{{si}}_0 + col_{{si}}_1)",
+  "열 추가": "Add column",
+  "섹션 추가": "Add section"
+}
