@@ -79,7 +79,7 @@ function buildCoverSheet(input: TemplatedInvoiceExportInput, fields: InvoiceDocu
     border: border({ thickTop: true, thickBottom: true }),
   })));
 
-  const rows = renderRowTableSection(fields, data.ships, 'ship_summary');
+  const rows = renderRowTableSection(fields, data.ships, 'ship_summary', data.year_month);
   data.ships.forEach((s, idx) => {
     aoa.push([
       cell(idx === 0 ? data.year_month : '', { alignment: { horizontal: 'center' }, font: { sz: BASE_SZ }, border: border() }),
@@ -140,8 +140,8 @@ function buildCoverSheet(input: TemplatedInvoiceExportInput, fields: InvoiceDocu
   return worksheet;
 }
 
-function buildRowTableSheet<T>(title: string, fields: InvoiceDocumentField[], contexts: T[], rowContext: Parameters<typeof renderRowTableSection>[2], showTotalsRow: boolean, frozenCount: number): XLSX.WorkSheet {
-  const rows = renderRowTableSection(fields, contexts, rowContext);
+function buildRowTableSheet<T>(title: string, fields: InvoiceDocumentField[], contexts: T[], rowContext: Parameters<typeof renderRowTableSection>[2], showTotalsRow: boolean, frozenCount: number, periodLabel: string): XLSX.WorkSheet {
+  const rows = renderRowTableSection(fields, contexts, rowContext, periodLabel);
   const colCount = fields.length;
   const aoa: ReturnType<typeof cell>[][] = [];
 
@@ -186,8 +186,8 @@ function buildRowTableSheet<T>(title: string, fields: InvoiceDocumentField[], co
   return worksheet;
 }
 
-function buildMatrixTableSheet(title: string, fields: InvoiceDocumentField[], ships: ManagementFeeInvoiceData['ships']): XLSX.WorkSheet {
-  const matrixRows = renderMatrixTableSection(fields, ships, 'ship_totals');
+function buildMatrixTableSheet(title: string, fields: InvoiceDocumentField[], ships: ManagementFeeInvoiceData['ships'], periodLabel: string): XLSX.WorkSheet {
+  const matrixRows = renderMatrixTableSection(fields, ships, 'ship_totals', periodLabel);
   const colCount = 2 + ships.length + 1;
   const aoa: ReturnType<typeof cell>[][] = [];
 
@@ -245,15 +245,15 @@ export function buildTemplatedInvoiceWorkbook(input: TemplatedInvoiceExportInput
     if (section.section_type === 'cover_summary') {
       worksheet = buildCoverSheet(input, fields);
     } else if (section.section_type === 'matrix_table') {
-      worksheet = buildMatrixTableSheet(section.title, sortFieldsByDisplayOrder(section.fields), data.ships);
+      worksheet = buildMatrixTableSheet(section.title, sortFieldsByDisplayOrder(section.fields), data.ships, data.year_month);
     } else if (section.row_context === 'crew_salary_row') {
-      worksheet = buildRowTableSheet(section.title, fields, salaryContexts, 'crew_salary_row', !!config.show_totals_row, frozenCount);
+      worksheet = buildRowTableSheet(section.title, fields, salaryContexts, 'crew_salary_row', !!config.show_totals_row, frozenCount, data.year_month);
     } else if (section.row_context === 'actual_cost_entry') {
-      worksheet = buildRowTableSheet(section.title, fields, actualCostContexts, 'actual_cost_entry', !!config.show_totals_row, frozenCount);
+      worksheet = buildRowTableSheet(section.title, fields, actualCostContexts, 'actual_cost_entry', !!config.show_totals_row, frozenCount, data.year_month);
     } else if (section.row_context === 'fleet_group') {
-      worksheet = buildRowTableSheet(section.title, fields, fleetGroupContexts, 'fleet_group', !!config.show_totals_row, frozenCount);
+      worksheet = buildRowTableSheet(section.title, fields, fleetGroupContexts, 'fleet_group', !!config.show_totals_row, frozenCount, data.year_month);
     } else {
-      worksheet = buildRowTableSheet(section.title, fields, data.ships, 'ship_summary', !!config.show_totals_row, frozenCount);
+      worksheet = buildRowTableSheet(section.title, fields, data.ships, 'ship_summary', !!config.show_totals_row, frozenCount, data.year_month);
     }
     XLSX.utils.book_append_sheet(workbook, worksheet, section.title.slice(0, 31));
   }

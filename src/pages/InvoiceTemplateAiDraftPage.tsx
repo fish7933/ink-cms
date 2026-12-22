@@ -20,7 +20,7 @@ import { getFieldRegistryManifest } from '@/services/invoice-fields/registry';
 import { invoiceTemplateService } from '@/services/invoice-template.service';
 import type { FieldManifestEntry, RowContext, SectionType } from '@/services/invoice-fields/types';
 import {
-  TemplateSectionsEditor, SECTION_TYPES, ROW_CONTEXTS, NO_FIELD, slugFromIndex, validateSections, toSectionInputs,
+  TemplateSectionsEditor, SECTION_TYPES, ROW_CONTEXTS, NO_FIELD, LITERAL, slugFromIndex, validateSections, toSectionInputs,
   type DraftSection,
 } from '@/components/invoice-template/TemplateSectionsEditor';
 
@@ -28,7 +28,7 @@ i18n.addResourceBundle('en', 'InvoiceTemplateAiDraftPage', en, true, true);
 
 type Step = 'upload' | 'review';
 
-interface AiDraftColumn { group_label: string; column_label: string; matched_field_key: string; derivation_note: string }
+interface AiDraftColumn { group_label: string; column_label: string; matched_field_key: string; derivation_note: string; literal_value: string }
 interface AiDraftSection { section_title: string; section_type: string; row_context: string; columns: AiDraftColumn[] }
 interface AiDraftResult { sections: AiDraftSection[]; unmapped_notes: string[] }
 
@@ -117,13 +117,15 @@ export default function InvoiceTemplateAiDraftPage() {
           columns: s.columns.map((c, ci) => {
             const matched = c.matched_field_key && validFieldKeys.has(c.matched_field_key) ? c.matched_field_key : '';
             const matchedField = availableFields.find(f => f.key === matched);
+            const isLiteral = !matched && !!c.literal_value?.trim();
             return {
               field_key: slugFromIndex(si, ci),
               column_label: c.column_label || `열 ${ci + 1}`,
               group_label: c.group_label || '',
-              field_ref: matched || NO_FIELD,
+              field_ref: matched || (isLiteral ? LITERAL : NO_FIELD),
               formula: '',
-              value_type: matchedField?.valueType || 'number',
+              literal_value: isLiteral ? c.literal_value.trim() : '',
+              value_type: matchedField?.valueType || (isLiteral ? 'text' : 'number'),
               number_format: '',
               is_frozen: false,
               is_bold: false,

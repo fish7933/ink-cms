@@ -232,7 +232,7 @@ function TemplatedInvoiceView({
               krwAccount={krwAccount}
               krwRateToUsd={data.krw_rate_to_usd}
               fields={sortFieldsByDisplayOrder(section.fields)}
-              rows={renderRowTableSection(sortFieldsByDisplayOrder(section.fields), data.ships, 'ship_summary')}
+              rows={renderRowTableSection(sortFieldsByDisplayOrder(section.fields), data.ships, 'ship_summary', data.year_month)}
               shipCount={data.ships.length}
             />
           ) : section.row_context === 'crew_salary_row' ? (
@@ -241,6 +241,7 @@ function TemplatedInvoiceView({
               contexts={salaryContexts}
               groupKeyOf={(r: ManagementFeeInvoiceCrewSalaryRow) => r.ship_name}
               emptyLabel="급여 내역이 없습니다."
+              periodLabel={data.year_month}
             />
           ) : section.row_context === 'ship_totals' ? (
             <InvoiceTemplateRendererSection
@@ -248,13 +249,14 @@ function TemplatedInvoiceView({
               contexts={data.ships}
               columnLabelOf={s => s.ship_name}
               emptyLabel="데이터가 없습니다."
+              periodLabel={data.year_month}
             />
           ) : section.row_context === 'actual_cost_entry' ? (
-            <InvoiceTemplateRendererSection section={section} contexts={actualCostContexts} emptyLabel="실비 기록이 없습니다." />
+            <InvoiceTemplateRendererSection section={section} contexts={actualCostContexts} emptyLabel="실비 기록이 없습니다." periodLabel={data.year_month} />
           ) : section.row_context === 'fleet_group' ? (
-            <InvoiceTemplateRendererSection section={section} contexts={fleetGroupContexts} emptyLabel="선박이 없습니다." />
+            <InvoiceTemplateRendererSection section={section} contexts={fleetGroupContexts} emptyLabel="선박이 없습니다." periodLabel={data.year_month} />
           ) : (
-            <InvoiceTemplateRendererSection section={section} contexts={data.ships} emptyLabel="데이터가 없습니다." />
+            <InvoiceTemplateRendererSection section={section} contexts={data.ships} emptyLabel="데이터가 없습니다." periodLabel={data.year_month} />
           )}
         </TabsContent>
       ))}

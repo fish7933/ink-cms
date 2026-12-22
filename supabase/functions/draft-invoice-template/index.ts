@@ -26,6 +26,10 @@ const DraftColumnSchema = z.object({
     '이 열이 매칭되는 단일 필드가 없고, 같은 섹션의 다른 열들을 더하거나 뺀 값으로 보이면, 그 계산을 한국어로 설명(예: "항목 A + 항목 B + 항목 C의 합"). ' +
     '단일 필드로 바로 매칭되거나(matched_field_key가 채워짐) 계산 관계를 알 수 없으면 빈 문자열.'
   ),
+  literal_value: z.string().describe(
+    '이 열이 데이터도 아니고 다른 열의 계산도 아니라, 모든 행에서 항상 똑같이 적히는 고정된 문자/기호라고 확신되면(예: ' +
+    '체크 표시 "X", 구분선 "-", 고정된 라벨) 그 고정값을 그대로 적으세요. 그런 경우가 아니면 반드시 빈 문자열.'
+  ),
 });
 
 const DraftSectionSchema = z.object({
@@ -101,9 +105,17 @@ Deno.serve(async req => {
       '규칙: (1) column_label은 원본 문서에 실제로 적힌 이름 그대로 베끼세요(번역/수정 금지).',
       '(2) matched_field_key는 의미가 분명히 같다고 확신할 때만 채우고, 확신이 없으면 반드시 빈 문자열로 두세요 —',
       '잘못 매칭해서 엉뚱한 값이 들어가는 것보다 사람이 직접 확인하게 두는 편이 훨씬 낫습니다.',
-      '(3) 어느 필드와도 매칭되지 않지만 다른 열들의 합/차로 보이면 derivation_note에 설명만 남기고(실제 수식',
-      '문법을 만들지 마세요 — 사람이 검토 화면에서 직접 수식을 입력합니다), matched_field_key는 빈 문자열로 두세요.',
-      '(4) 어느 쪽도 아니면(새로운 종류의 데이터로 보임) unmapped_notes에 한 줄로 남기세요.',
+      '(3) 위 필드 목록에는 모든 context에 공통으로 "_sequence"(행 번호/No.)와 "_period_label"(청구월/MONTH)이',
+      '있습니다 — 열 제목이 행 순번이나 이 청구서의 청구 연월을 나타내면, 그 열은 선원/실비 등의 실제 데이터가',
+      '아니라 문서 구조 자체에 속하므로 반드시 이 둘 중 하나로 matched_field_key를 채우세요(formula나',
+      'literal_value로 돌리지 마세요). 단, section_type이 "cover_summary"인 섹션의 MONTH/VESSEL 열은 그',
+      '섹션 자체가 이미 자동으로 처리하므로 매핑하지 마세요(아예 columns에 넣지 마세요).',
+      '(4) 어느 필드와도 매칭되지 않지만 같은 섹션의 다른 열들을 더하거나 뺀 값으로 보이면 derivation_note에',
+      '설명만 남기고(실제 수식 문법을 만들지 마세요 — 사람이 검토 화면에서 직접 수식을 입력합니다), ',
+      'matched_field_key는 빈 문자열로 두세요.',
+      '(5) 데이터도 계산도 아니라 모든 행에서 항상 똑같이 적히는 고정된 문자/기호(예: 체크 표시 "X", 구분선 "-")로',
+      '보이면 literal_value에 그 값을 적고 matched_field_key/derivation_note는 빈 문자열로 두세요.',
+      '(6) 위 어느 쪽도 아니면(새로운 종류의 데이터로 보임) unmapped_notes에 한 줄로 남기세요.',
     ].join('\n');
 
     const content: Anthropic.MessageParam['content'] = isPdf

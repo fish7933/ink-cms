@@ -4,7 +4,21 @@
 // 이미 계산되어 들어온 객체(getInvoiceData/buildActualCostEntriesByShip의 결과)에서 값만 뽑는다.
 
 import { supabase } from '@/lib/supabase';
-import type { FieldDescriptor, FieldManifestEntry, FieldRegistryForContext, RowContext } from './types';
+import type { FieldDescriptor, FieldManifestEntry, FieldRegistryForContext, FieldValueType, RowContext } from './types';
+
+// "No."(행 번호)나 "MONTH"(청구월) 같은 열은 관리비 청구 항목 데이터에서 나오는 값이 아니라
+// 문서 구조 자체에 속하는 값이다 — 선원/실비 레코드의 필드가 아니라서 어떤 row_context
+// 레지스트리에도 속할 수 없다. 템플릿 수동 편집기 드롭다운과 AI 드래프트 프롬프트 양쪽에
+// "기존 필드와 매칭" / "다른 열의 수식" 둘 중 하나만 있어서, 이런 값이 억지로 수식으로
+// 계산하라고 유도되는 문제가 있었다(사용자 지적 2026-12-22) — 모든 row_context에서 공통으로
+// 쓸 수 있는 "시스템 필드"로 명시적으로 노출해 바로잡는다.
+export const SEQUENCE_FIELD_REF = '_sequence'; // 행 위치(1부터) — render-section.ts가 직접 계산
+export const PERIOD_LABEL_FIELD_REF = '_period_label'; // 청구월(예: "2026-12") — 호출부가 넘겨주는 값
+
+const SYSTEM_FIELDS: { key: string; label: string; valueType: FieldValueType }[] = [
+  { key: SEQUENCE_FIELD_REF, label: '행 번호(No.)', valueType: 'number' },
+  { key: PERIOD_LABEL_FIELD_REF, label: '청구월', valueType: 'text' },
+];
 
 export const crewSalaryRowFields: FieldRegistryForContext<'crew_salary_row'> = {
   ship_name: { label: '선명', valueType: 'text', get: r => r.ship_name },
@@ -69,6 +83,18 @@ export const fleetGroupFields: FieldRegistryForContext<'fleet_group'> = {
   fleet_group: { label: '선대', valueType: 'text', get: f => f.fleet_group },
 };
 
+// 원본 문서의 어떤 열은 데이터도 아니고 다른 열의 수식도 아닌, 모든 행에서 항상 같은 고정된
+// 문자/기호(예: "X" 표시, "-", 체크 마크)일 뿐이다(사용자 지적 2026-12-22) — 이런 열은
+// field_ref도 formula도 잘못된 선택이라, `literal:<값>` 접두사로 그 값 자체를 그대로 반환하는
+// 세 번째 경로를 둔다. 데이터 의존이 전혀 없어 row_context 어디서든 쓸 수 있다.
+export const LITERAL_FIELD_PREFIX = 'literal:';
+
+export function resolveLiteralField(fieldRef: string): FieldDescriptor<unknown> | null {
+  if (!fieldRef.startsWith(LITERAL_FIELD_PREFIX)) return null;
+  const value = fieldRef.slice(LITERAL_FIELD_PREFIX.length);
+  return { label: value, valueType: 'text', get: () => value };
+}
+
 // fee_item_totals/actual_cost_totals는 management_fee_items 카탈로그의 이름(런타임에 늘어날
 // 수 있음)으로 키가 잡힌 Record라서 고정 필드로 등록할 수 없다 — `fee_item:<이름>` /
 // `actual_cost:<이름>` 접두사가 붙은 field_ref를 이 함수가 해석해 그 자리에서 값을 뽑는다.
@@ -100,9 +126,10 @@ export function resolveFieldRef(context: RowContext, fieldRef: string): FieldDes
   const staticField = STATIC_REGISTRIES[context][fieldRef];
   if (staticField) return staticField as FieldDescriptor<unknown>;
   if (context === 'ship_totals' || context === 'ship_summary') {
-    return resolveDynamicShipTotalsField(fieldRef) as FieldDescriptor<unknown> | null;
+    const dynamic = resolveDynamicShipTotalsField(fieldRef);
+    if (dynamic) return dynamic as FieldDescriptor<unknown>;
   }
-  return null;
+  return resolveLiteralField(fieldRef);
 }
 
 // 템플릿 에디터의 필드 선택 UI + AI 드래프트 프롬프트(§5)가 쓰는 평탄화된 필드 목록 — DB의
@@ -113,6 +140,9 @@ export async function getFieldRegistryManifest(): Promise<FieldManifestEntry[]> 
   for (const [context, registry] of Object.entries(STATIC_REGISTRIES) as [RowContext, FieldRegistryForContext<RowContext>][]) {
     for (const [key, field] of Object.entries(registry)) {
       entries.push({ context, key, label: field.label, valueType: field.valueType });
+    }
+    for (const sys of SYSTEM_FIELDS) {
+      entries.push({ context, key: sys.key, label: sys.label, valueType: sys.valueType });
     }
   }
 

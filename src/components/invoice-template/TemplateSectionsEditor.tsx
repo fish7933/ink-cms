@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { FieldManifestEntry, FieldValueType, RowContext, SectionType } from '@/services/invoice-fields/types';
+import { LITERAL_FIELD_PREFIX } from '@/services/invoice-fields/registry';
 import type { SectionInput } from '@/services/invoice-template.service';
 i18n.addResourceBundle('en', 'TemplateSectionsEditor', en, true, true);
 
@@ -18,13 +19,18 @@ i18n.addResourceBundle('en', 'TemplateSectionsEditor', en, true, true);
 export const SECTION_TYPES: SectionType[] = ['cover_summary', 'row_table', 'matrix_table'];
 export const ROW_CONTEXTS: RowContext[] = ['ship_summary', 'crew_salary_row', 'actual_cost_entry', 'fleet_group', 'ship_totals'];
 export const NO_FIELD = '__none__';
+// 원본 문서의 열이 데이터도, 다른 열의 수식도 아니라 모든 행에서 항상 같은 고정된 문자(예:
+// "X" 표시)일 뿐인 경우를 위한 세 번째 선택지(사용자 지적 2026-12-22) — registry.ts의
+// `literal:<값>` field_ref로 저장된다.
+export const LITERAL = '__literal__';
 
 export interface DraftColumn {
   field_key: string;
   column_label: string;
   group_label: string;
-  field_ref: string; // NO_FIELD면 formula를 쓴다는 뜻
+  field_ref: string; // NO_FIELD면 formula, LITERAL이면 literal_value를 쓴다는 뜻
   formula: string;
+  literal_value: string;
   value_type: FieldValueType;
   number_format: string;
   is_frozen: boolean;
@@ -53,7 +59,7 @@ export function blankSection(index: number): DraftSection {
 export function blankColumn(sectionIdx: number, colIdx: number): DraftColumn {
   return {
     field_key: slugFromIndex(sectionIdx, colIdx), column_label: '', group_label: '', field_ref: NO_FIELD,
-    formula: '', value_type: 'number', number_format: '', is_frozen: false, is_bold: false, is_total_highlight: false, is_hidden: false, ai_note: '',
+    formula: '', literal_value: '', value_type: 'number', number_format: '', is_frozen: false, is_bold: false, is_total_highlight: false, is_hidden: false, ai_note: '',
   };
 }
 
@@ -73,7 +79,7 @@ export function toSectionInputs(sections: DraftSection[]): SectionInput[] {
       display_order: ci,
       group_label: c.group_label || null,
       column_label: c.column_label,
-      field_ref: c.field_ref === NO_FIELD ? null : c.field_ref,
+      field_ref: c.field_ref === NO_FIELD ? null : c.field_ref === LITERAL ? `${LITERAL_FIELD_PREFIX}${c.literal_value}` : c.field_ref,
       formula: c.field_ref === NO_FIELD ? c.formula.trim() : null,
       value_type: c.value_type,
       number_format: c.number_format || null,
@@ -94,20 +100,24 @@ export function fromExistingSections(sections: { section_key: string; title: str
     title: s.title,
     section_type: s.section_type,
     row_context: s.row_context,
-    columns: [...s.fields].sort((a, b) => a.display_order - b.display_order).map(f => ({
-      field_key: f.field_key,
-      column_label: f.column_label,
-      group_label: f.group_label || '',
-      field_ref: f.field_ref || NO_FIELD,
-      formula: f.formula || '',
-      value_type: f.value_type,
-      number_format: f.number_format || '',
-      is_frozen: f.is_frozen,
-      is_bold: f.is_bold,
-      is_total_highlight: f.is_total_highlight,
-      is_hidden: f.is_hidden,
-      ai_note: '',
-    })),
+    columns: [...s.fields].sort((a, b) => a.display_order - b.display_order).map(f => {
+      const isLiteral = !!f.field_ref?.startsWith(LITERAL_FIELD_PREFIX);
+      return {
+        field_key: f.field_key,
+        column_label: f.column_label,
+        group_label: f.group_label || '',
+        field_ref: isLiteral ? LITERAL : (f.field_ref || NO_FIELD),
+        formula: f.formula || '',
+        literal_value: isLiteral ? f.field_ref!.slice(LITERAL_FIELD_PREFIX.length) : '',
+        value_type: f.value_type,
+        number_format: f.number_format || '',
+        is_frozen: f.is_frozen,
+        is_bold: f.is_bold,
+        is_total_highlight: f.is_total_highlight,
+        is_hidden: f.is_hidden,
+        ai_note: '',
+      };
+    }),
   }));
 }
 
@@ -117,7 +127,10 @@ export function validateSections(sections: DraftSection[]): string | null {
     if (!s.title.trim()) return '모든 섹션에 제목이 있어야 합니다.';
     for (const c of s.columns) {
       if (c.field_ref === NO_FIELD && !c.formula.trim()) {
-        return `"${c.column_label || s.title}" 열은 필드 매칭 또는 수식 중 하나가 있어야 합니다.`;
+        return `"${c.column_label || s.title}" 열은 필드 매칭, 수식, 고정값 중 하나가 있어야 합니다.`;
+      }
+      if (c.field_ref === LITERAL && !c.literal_value.trim()) {
+        return `"${c.column_label || s.title}" 열의 고정값을 입력하세요.`;
       }
     }
   }
@@ -202,6 +215,7 @@ export function TemplateSectionsEditor({ sections, onChange, availableFields, un
                       <SelectTrigger className="h-8 w-56 text-xs"><SelectValue placeholder={t('필드 선택')} /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value={NO_FIELD}>{t('— 수식으로 계산 —')}</SelectItem>
+                        <SelectItem value={LITERAL}>{t('— 고정값 입력 —')}</SelectItem>
                         {options.map(f => <SelectItem key={f.key} value={f.key}>{f.label} ({f.key})</SelectItem>)}
                       </SelectContent>
                     </Select>
@@ -219,6 +233,17 @@ export function TemplateSectionsEditor({ sections, onChange, availableFields, un
                         onChange={e => updateColumn(si, ci, { formula: e.target.value })}
                         placeholder={t('수식 — 이 섹션의 앞선 열들의 field_key를 사용 (예: col_{{si}}_0 + col_{{si}}_1)', { si })}
                         className="h-8 min-h-8 text-xs font-mono"
+                      />
+                    </div>
+                  )}
+                  {col.field_ref === LITERAL && (
+                    <div className="pl-[88px] space-y-1">
+                      {col.ai_note && <div className="text-[11px] text-blue-700 bg-blue-50 rounded px-2 py-1">{t('AI 힌트')}: {col.ai_note}</div>}
+                      <Input
+                        value={col.literal_value}
+                        onChange={e => updateColumn(si, ci, { literal_value: e.target.value })}
+                        placeholder={t('모든 행에 그대로 들어갈 고정값 (예: X)')}
+                        className="h-8 text-xs w-48"
                       />
                     </div>
                   )}

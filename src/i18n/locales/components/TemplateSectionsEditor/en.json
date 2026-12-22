@@ -5,6 +5,8 @@
   "그룹": "Group",
   "필드 선택": "Select field",
   "— 수식으로 계산 —": "— Compute with a formula —",
+  "— 고정값 입력 —": "— Enter a fixed value —",
+  "모든 행에 그대로 들어갈 고정값 (예: X)": "Fixed value used as-is on every row (e.g. X)",
   "고정": "Frozen",
   "굵게": "Bold",
   "합계강조": "Total highlight",

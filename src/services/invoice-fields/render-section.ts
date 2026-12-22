@@ -1,17 +1,16 @@
 // 섹션의 필드 정의(순서대로)와 해당 row_context의 데이터로 행 단위 값을 해석한다 — 웹 뷰와
 // 엑셀 export가 이 함수를 똑같이 호출한다(지금은 DetailSheetView만 DETAIL_GROUPS로 선언적이고
 // 나머지는 뷰/export가 각자 또 계산해서 어긋날 위험이 있던 걸 이걸로 통일).
-import { resolveFieldRef } from './registry';
+import { resolveFieldRef, SEQUENCE_FIELD_REF, PERIOD_LABEL_FIELD_REF } from './registry';
 import { evaluateFormula } from './formula';
 import type { InvoiceDocumentField, ResolvedCell, ResolvedMatrixRow, ResolvedRow, RowContext } from './types';
 
-// field_ref '_sequence'는 레지스트리가 아니라 행 위치(1부터)를 그대로 쓰는 표시 전용 가상
-// 필드다(엑셀/화면의 "No." 열 — 선원 데이터가 아니라 행 번호라 레지스트리 getter로 표현할 수
-// 없음).
-const SEQUENCE_FIELD_REF = '_sequence';
-
-function resolveFieldValue(field: InvoiceDocumentField, ctx: unknown, rowContext: RowContext, scope: Record<string, number>, rowIndex: number): number | string {
+// '_sequence'/'_period_label'은 레지스트리의 row_context별 getter로는 표현할 수 없는 "시스템
+// 필드"다 — 행 위치(1부터)나 이 청구서의 청구월은 선원/실비 등의 데이터 자체가 아니라 호출부
+// (페이지/export)가 알고 있는 문맥이라, periodLabel을 별도 인자로 받아 처리한다.
+function resolveFieldValue(field: InvoiceDocumentField, ctx: unknown, rowContext: RowContext, scope: Record<string, number>, rowIndex: number, periodLabel: string): number | string {
   if (field.field_ref === SEQUENCE_FIELD_REF) return rowIndex + 1;
+  if (field.field_ref === PERIOD_LABEL_FIELD_REF) return periodLabel;
   if (field.field_ref) {
     const descriptor = resolveFieldRef(rowContext, field.field_ref);
     return descriptor ? descriptor.get(ctx) : '';
@@ -24,12 +23,13 @@ function resolveFieldValue(field: InvoiceDocumentField, ctx: unknown, rowContext
 
 // row_table — 한 컨텍스트(선원 1명, 실비 1건 등)가 한 행. 필드는 호출부에서 display_order
 // 순으로 미리 정렬해서 넘겨야 한다(formula가 앞선 field_key만 참조할 수 있다는 전제).
-export function renderRowTableSection<T>(fields: InvoiceDocumentField[], contexts: T[], rowContext: RowContext): ResolvedRow[] {
+// periodLabel은 '_period_label' 필드가 있을 때만 쓰인다(없으면 빈 문자열로 둬도 무방).
+export function renderRowTableSection<T>(fields: InvoiceDocumentField[], contexts: T[], rowContext: RowContext, periodLabel = ''): ResolvedRow[] {
   return contexts.map((ctx, rowIndex) => {
     const scope: Record<string, number> = {};
     const row: ResolvedCell[] = [];
     for (const field of fields) {
-      const value = resolveFieldValue(field, ctx, rowContext, scope, rowIndex);
+      const value = resolveFieldValue(field, ctx, rowContext, scope, rowIndex, periodLabel);
       if (typeof value === 'number') scope[field.field_key] = value;
       if (field.is_hidden) continue; // 수식 전용 중간 필드 — scope엔 반영됐으니 행으로는 안 냄
       row.push({
@@ -51,12 +51,12 @@ export function renderRowTableSection<T>(fields: InvoiceDocumentField[], context
 // matrix_table — 한 필드(예: "대리점비")가 한 행, 각 선박(컨텍스트)이 한 열. 컨텍스트별로
 // 독립된 scope를 두어, formula가 "그 선박 칸"의 앞선 필드만 참조하게 한다(DETAIL_GROUPS와
 // 동일한 모양).
-export function renderMatrixTableSection<T>(fields: InvoiceDocumentField[], contexts: T[], rowContext: RowContext): ResolvedMatrixRow[] {
+export function renderMatrixTableSection<T>(fields: InvoiceDocumentField[], contexts: T[], rowContext: RowContext, periodLabel = ''): ResolvedMatrixRow[] {
   const scopePerContext: Record<string, number>[] = contexts.map(() => ({}));
   const rows: ResolvedMatrixRow[] = [];
   for (const field of fields) {
     const values: (number | string)[] = contexts.map((ctx, i) => {
-      const value = resolveFieldValue(field, ctx, rowContext, scopePerContext[i], i);
+      const value = resolveFieldValue(field, ctx, rowContext, scopePerContext[i], i, periodLabel);
       if (typeof value === 'number') scopePerContext[i][field.field_key] = value;
       return value;
     });
