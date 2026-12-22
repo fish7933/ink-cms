@@ -12,6 +12,7 @@ import { getBankAccounts } from '@/services/accounting-bank-account.service';
 import { managementFeeInvoiceService, type ManagementFeeInvoiceData, type ManagementFeeInvoiceSettings, type ManagementFeeInvoiceCrewSalaryRow } from '@/services/management-fee-invoice.service';
 import type { ManagementFeeLedgerActualCostEntry } from '@/services/management-fee-calc.service';
 import { exportManagementFeeInvoiceToExcel, DETAIL_GROUPS } from '@/utils/management-fee-invoice-export';
+import { exportTemplatedInvoiceToExcel } from '@/utils/invoice-template-export';
 import { buildActualCostEntriesByShip } from '@/pages/ManagementFeeInvoicePage';
 import { invoiceTemplateService } from '@/services/invoice-template.service';
 import { sortFieldsByDisplayOrder, renderRowTableSection } from '@/services/invoice-fields/render-section';
@@ -77,15 +78,28 @@ export default function ManagementFeeInvoiceViewPage() {
     try {
       const usdAccount = bankAccounts.find(a => a.id === settings.usd_bank_account_id) || null;
       const krwAccount = bankAccounts.find(a => a.id === settings.krw_bank_account_id) || null;
-      await exportManagementFeeInvoiceToExcel({
-        data,
-        docNumber: settings.doc_number,
-        exchangeRate: data.krw_rate_to_usd,
-        usdBankAccount: usdAccount,
-        krwBankAccount: krwAccount,
-        companyInfo: companyInfo || { name: '' },
-        actualCostEntriesByShip,
-      });
+      if (template) {
+        await exportTemplatedInvoiceToExcel({
+          data,
+          template,
+          docNumber: settings.doc_number,
+          exchangeRate: data.krw_rate_to_usd,
+          usdBankAccount: usdAccount,
+          krwBankAccount: krwAccount,
+          companyInfo: companyInfo || { name: '' },
+          actualCostEntriesByShip,
+        });
+      } else {
+        await exportManagementFeeInvoiceToExcel({
+          data,
+          docNumber: settings.doc_number,
+          exchangeRate: data.krw_rate_to_usd,
+          usdBankAccount: usdAccount,
+          krwBankAccount: krwAccount,
+          companyInfo: companyInfo || { name: '' },
+          actualCostEntriesByShip,
+        });
+      }
       await managementFeeInvoiceService.markIssued(settings.id, data.krw_rate_to_usd);
       const refreshed = await managementFeeInvoiceService.getInvoiceSettings(ownerId!, yearMonth!);
       setSettings(refreshed);
