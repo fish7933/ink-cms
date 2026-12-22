@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { FileSpreadsheet, FileText, Calculator, Sparkles, Plus } from 'lucide-react';
+import { FileSpreadsheet, FileText, Calculator, Sparkles, Plus, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -53,7 +53,7 @@ export default function ManagementFeeInvoiceViewPage() {
           managementFeeInvoiceService.getInvoiceData(ownerId, yearMonth),
           getCompanyInfo(),
           getBankAccounts(),
-          invoiceTemplateService.getPublishedTemplateForOwner(ownerId),
+          invoiceTemplateService.getAssignedTemplateForOwner(ownerId),
         ]);
         setSettings(s);
         setData(d);
@@ -168,22 +168,28 @@ export default function ManagementFeeInvoiceViewPage() {
   );
 }
 
-// 이 선주에게 발행된 청구서 템플릿이 아직 없을 때 — 조용히 엉뚱한 양식을 보여주는 대신, 바로
-// 만들러 갈 수 있게 안내한다(사용자 요청 2026-12-22, "템플릿 엔진을 모든 선주의 표준 흐름에
-// 통합" — 선주마다 청구서 구조가 완전히 다르므로 템플릿 없이 보여줄 "기본값"은 없다).
+// 이 선주에게 배정된 청구서 템플릿이 아직 없을 때 — 조용히 엉뚱한 양식을 보여주는 대신, 바로
+// 배정하거나 만들러 갈 수 있게 안내한다(사용자 요청 2026-12-22, "템플릿 엔진을 모든 선주의
+// 표준 흐름에 통합" — 선주마다 청구서 구조가 완전히 다르므로 템플릿 없이 보여줄 "기본값"은
+// 없다). 템플릿이 선주에 묶이지 않는 재사용 가능한 양식으로 바뀌었으므로(같은 날 추가 요청
+// — "하나마린 청구서라 하더라도 KSS 템플릿으로 만들 수 있도록"), 이미 있는 템플릿을 배정하는
+// 것이 우선 동선이고 새로 만드는 건 보조 동선이다.
 function NoTemplateEmptyState({ ownerId, ownerName }: { ownerId: string; ownerName: string }) {
   const { t } = useTranslation('ManagementFeeInvoiceViewPage');
   const { openNewTab } = useTabContext();
   return (
     <div className="bg-white border border-dashed rounded-md p-10 text-center space-y-3">
       <FileText className="w-8 h-8 text-gray-300 mx-auto" />
-      <p className="text-sm text-gray-600">{t('{{owner}}의 청구서 템플릿이 아직 없습니다.', { owner: ownerName })}</p>
-      <p className="text-xs text-gray-400">{t('템플릿을 만들어야 이 청구서를 표지/급여/비용 등 선주 양식대로 볼 수 있습니다.')}</p>
+      <p className="text-sm text-gray-600">{t('{{owner}}에게 배정된 청구서 템플릿이 아직 없습니다.', { owner: ownerName })}</p>
+      <p className="text-xs text-gray-400">{t('기존 템플릿을 배정하거나 새로 만들어야 이 청구서를 선주 양식대로 볼 수 있습니다.')}</p>
       <div className="flex items-center justify-center gap-2 pt-2">
+        <Button size="sm" className="gap-1.5" onClick={() => openNewTab(`/invoice-document-templates?tab=assign&owner=${ownerId}`, t('청구서 템플릿 관리'))}>
+          <Link2 className="h-4 w-4" />{t('템플릿 배정하기')}
+        </Button>
         <Button size="sm" variant="outline" className="gap-1.5" onClick={() => openNewTab(`/invoice-document-templates/ai-draft`, t('청구서 양식 AI 초안'))}>
           <Sparkles className="h-4 w-4" />{t('AI로 초안 만들기')}
         </Button>
-        <Button size="sm" className="gap-1.5" onClick={() => openNewTab(`/invoice-document-templates/new?owner=${ownerId}`, t('청구서 템플릿 만들기'))}>
+        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => openNewTab(`/invoice-document-templates/new`, t('청구서 템플릿 만들기'))}>
           <Plus className="h-4 w-4" />{t('직접 만들기')}
         </Button>
       </div>

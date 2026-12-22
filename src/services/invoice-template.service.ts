@@ -6,6 +6,7 @@ import type {
   InvoiceDocumentSection,
   InvoiceDocumentField,
   InvoiceDocumentTemplateWithSections,
+  InvoiceDocumentTemplateAssignment,
 } from '@/services/invoice-fields/types';
 
 export type SectionInput = Omit<InvoiceDocumentSection, 'id' | 'template_id'> & {
@@ -31,10 +32,8 @@ function validateSectionFields(fields: SectionInput['fields']): void {
 }
 
 export const invoiceTemplateService = {
-  async listTemplates(ownerId?: string | null): Promise<InvoiceDocumentTemplate[]> {
-    let query = supabase.from('invoice_document_templates').select('*').order('created_at', { ascending: false });
-    if (ownerId !== undefined) query = ownerId === null ? query.is('owner_id', null) : query.eq('owner_id', ownerId);
-    const { data, error } = await query;
+  async listTemplates(): Promise<InvoiceDocumentTemplate[]> {
+    const { data, error } = await supabase.from('invoice_document_templates').select('*').order('created_at', { ascending: false });
     if (error) { console.error('Error listing invoice document templates:', error); return []; }
     return data || [];
   },
@@ -53,36 +52,67 @@ export const invoiceTemplateService = {
     };
   },
 
-  // 선주에게 배정된 발행본(published) 템플릿 — 렌더러가 청구서를 그릴 때 이걸 쓴다.
-  async getPublishedTemplateForOwner(ownerId: string): Promise<InvoiceDocumentTemplateWithSections | null> {
-    const { data } = await supabase.from('invoice_document_templates').select('id').eq('owner_id', ownerId).eq('status', 'published').maybeSingle();
-    if (!data) return null;
-    return this.getTemplateById(data.id);
+  // 이 선주에게 지금 배정되어 있는 템플릿 — 렌더러가 청구서를 그릴 때 이걸 쓴다. 배정은
+  // 재배정 전까지 계속 유지되는 단일 포인터이며(invoice_document_template_assignments,
+  // UNIQUE(owner_id)), 안전을 위해 배정된 템플릿이 아직 draft면 "없음"과 동일하게 취급한다
+  // (완성 전 템플릿이 실제 청구서에 실수로 쓰이지 않도록).
+  async getAssignedTemplateForOwner(ownerId: string): Promise<InvoiceDocumentTemplateWithSections | null> {
+    const { data: assignment } = await supabase.from('invoice_document_template_assignments').select('template_id').eq('owner_id', ownerId).maybeSingle();
+    if (!assignment) return null;
+    const template = await this.getTemplateById(assignment.template_id);
+    if (!template || template.status !== 'published') return null;
+    return template;
   },
 
-  async createTemplate(input: { owner_id?: string | null; name: string; source?: 'manual' | 'ai_draft'; notes?: string | null }): Promise<InvoiceDocumentTemplate | null> {
+  async getAssignmentForOwner(ownerId: string): Promise<InvoiceDocumentTemplateAssignment | null> {
+    const { data, error } = await supabase.from('invoice_document_template_assignments').select('*').eq('owner_id', ownerId).maybeSingle();
+    if (error || !data) return null;
+    return data;
+  },
+
+  async listAssignments(): Promise<InvoiceDocumentTemplateAssignment[]> {
+    const { data, error } = await supabase.from('invoice_document_template_assignments').select('*');
+    if (error) { console.error('Error listing invoice document template assignments:', error); return []; }
+    return data || [];
+  },
+
+  // 선주 1명당 정확히 1개만 유지되는 배정을 설정/교체한다 — "지속적으로 해당 템플릿으로
+  // 지정"(재배정 전까지 유지)을 UNIQUE(owner_id) + upsert로 구현.
+  async assignTemplateToOwner(ownerId: string, templateId: string): Promise<boolean> {
+    const currentUser = await getCurrentUser();
+    const { error } = await supabase
+      .from('invoice_document_template_assignments')
+      .upsert([{ owner_id: ownerId, template_id: templateId, assigned_by: currentUser?.id, updated_at: new Date().toISOString() }], { onConflict: 'owner_id' });
+    if (error) { console.error('Error assigning invoice document template to owner:', error); return false; }
+    return true;
+  },
+
+  async unassignOwner(ownerId: string): Promise<boolean> {
+    const { error } = await supabase.from('invoice_document_template_assignments').delete().eq('owner_id', ownerId);
+    if (error) { console.error('Error unassigning invoice document template from owner:', error); return false; }
+    return true;
+  },
+
+  async createTemplate(input: { name: string; source?: 'manual' | 'ai_draft'; notes?: string | null }): Promise<InvoiceDocumentTemplate | null> {
     const currentUser = await getCurrentUser();
     const { data, error } = await supabase
       .from('invoice_document_templates')
-      .insert([{ owner_id: input.owner_id ?? null, name: input.name, source: input.source || 'manual', notes: input.notes ?? null, status: 'draft', created_by: currentUser?.id }])
+      .insert([{ name: input.name, source: input.source || 'manual', notes: input.notes ?? null, status: 'draft', created_by: currentUser?.id }])
       .select()
       .single();
     if (error) { console.error('Error creating invoice document template:', error); return null; }
     return data;
   },
 
-  async updateTemplateMeta(id: string, updates: { name?: string; owner_id?: string | null; notes?: string | null }): Promise<boolean> {
+  async updateTemplateMeta(id: string, updates: { name?: string; notes?: string | null }): Promise<boolean> {
     const { error } = await supabase.from('invoice_document_templates').update(updates).eq('id', id);
     if (error) { console.error('Error updating invoice document template:', error); return false; }
     return true;
   },
 
-  // 발행 — 같은 선주의 기존 발행본이 있으면 먼저 초안으로 되돌린다(선주당 발행본 1개 제약,
-  // UNIQUE INDEX ... WHERE status='published').
+  // 템플릿은 이제 특정 선주에 묶이지 않으므로, 여러 템플릿이 동시에 published 상태로
+  // 공존할 수 있다(배정 가능한 "라이브러리"). 발행 = "이 템플릿은 완성되어 배정 가능하다".
   async publishTemplate(id: string): Promise<boolean> {
-    const { data: template } = await supabase.from('invoice_document_templates').select('owner_id').eq('id', id).single();
-    if (!template?.owner_id) { console.error('Cannot publish a template with no owner_id'); return false; }
-    await supabase.from('invoice_document_templates').update({ status: 'draft' }).eq('owner_id', template.owner_id).eq('status', 'published');
     const { error } = await supabase.from('invoice_document_templates').update({ status: 'published' }).eq('id', id);
     if (error) { console.error('Error publishing invoice document template:', error); return false; }
     return true;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import en from '@/i18n/locales/pages/InvoiceTemplateEditorPage/en.json';
@@ -8,12 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { useTabContext } from '@/contexts/TabContext';
 import { usePermissions } from '@/hooks/usePermissions';
-import { getCompanies } from '@/lib/store';
-import type { Company } from '@/types/models';
 import { getFieldRegistryManifest } from '@/services/invoice-fields/registry';
 import { invoiceTemplateService } from '@/services/invoice-template.service';
 import type { FieldManifestEntry } from '@/services/invoice-fields/types';
@@ -24,30 +21,28 @@ import {
 
 i18n.addResourceBundle('en', 'InvoiceTemplateEditorPage', en, true, true);
 
-// 새 템플릿을 처음부터 손으로 만들거나(/invoice-document-templates/new?owner=...), 기존
-// 템플릿을 수정할 때(/invoice-document-templates/:id/edit) 똑같이 쓰는 화면 — AI 초안
-// 검토 화면과 같은 TemplateSectionsEditor를 그대로 재사용한다(결국 같은 데이터 모양).
+// 새 템플릿을 처음부터 손으로 만들거나(/invoice-document-templates/new), 기존 템플릿을
+// 수정할 때(/invoice-document-templates/:id/edit) 똑같이 쓰는 화면 — AI 초안 검토 화면과
+// 같은 TemplateSectionsEditor를 그대로 재사용한다(결국 같은 데이터 모양). 템플릿은 특정
+// 선주에 묶이지 않는 재사용 가능한 양식이라, 이 화면은 선주를 전혀 다루지 않는다 — 어느
+// 선주가 이 템플릿을 쓸지는 "청구서 템플릿" 목록의 "템플릿 할당" 탭에서 따로 정한다.
 export default function InvoiceTemplateEditorPage() {
   const { t } = useTranslation('InvoiceTemplateEditorPage');
   const { toast } = useToast();
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
-  const [searchParams] = useSearchParams();
   const { activeTabId, closeTab } = useTabContext();
   const permissions = usePermissions('invoice_document_templates');
   const isEdit = !!id;
 
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [ownerId, setOwnerId] = useState(searchParams.get('owner') || '');
   const [templateName, setTemplateName] = useState('');
   const [status, setStatus] = useState<'draft' | 'published'>('draft');
   const [availableFields, setAvailableFields] = useState<FieldManifestEntry[]>([]);
   const [sections, setSections] = useState<DraftSection[]>([blankSection(0)]);
 
   useEffect(() => {
-    getCompanies().then(setCompanies).catch(console.error);
     getFieldRegistryManifest().then(setAvailableFields).catch(console.error);
   }, []);
 
@@ -59,7 +54,6 @@ export default function InvoiceTemplateEditorPage() {
         finish();
         return;
       }
-      setOwnerId(tpl.owner_id || '');
       setTemplateName(tpl.name);
       setStatus(tpl.status);
       const sorted = [...tpl.sections].sort((a, b) => a.display_order - b.display_order);
@@ -83,7 +77,6 @@ export default function InvoiceTemplateEditorPage() {
   }
 
   const handleSave = async (publish: boolean) => {
-    if (!ownerId) { toast({ title: t('선주를 선택하세요.'), variant: 'destructive' }); return; }
     if (!templateName.trim()) { toast({ title: t('템플릿 이름을 입력하세요.'), variant: 'destructive' }); return; }
     const err = validateSections(sections);
     if (err) { toast({ title: err, variant: 'destructive' }); return; }
@@ -91,10 +84,10 @@ export default function InvoiceTemplateEditorPage() {
     try {
       let templateId = id;
       if (isEdit) {
-        const ok = await invoiceTemplateService.updateTemplateMeta(templateId!, { name: templateName, owner_id: ownerId });
+        const ok = await invoiceTemplateService.updateTemplateMeta(templateId!, { name: templateName });
         if (!ok) throw new Error('템플릿 정보 저장 실패');
       } else {
-        const created = await invoiceTemplateService.createTemplate({ owner_id: ownerId, name: templateName, source: 'manual' });
+        const created = await invoiceTemplateService.createTemplate({ name: templateName, source: 'manual' });
         if (!created) throw new Error('템플릿 생성 실패');
         templateId = created.id;
       }
@@ -125,21 +118,6 @@ export default function InvoiceTemplateEditorPage() {
         <CardHeader className="pb-3"><CardTitle className="text-base">{t('기본 정보')}</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className="flex gap-4 flex-wrap">
-            <div className="space-y-1.5">
-              <Label>{t('선주')}</Label>
-              <Select value={ownerId} onValueChange={v => {
-                setOwnerId(v);
-                if (!isEdit && !templateName) {
-                  const name = companies.find(c => c.id === v)?.name || '';
-                  setTemplateName(name ? `${name} 관리비 청구서` : '');
-                }
-              }}>
-                <SelectTrigger className="h-9 w-64"><SelectValue placeholder={t('선주 선택')} /></SelectTrigger>
-                <SelectContent>
-                  {companies.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
             <div className="space-y-1.5 flex-1 min-w-[240px]">
               <Label>{t('템플릿 이름')}</Label>
               <Input value={templateName} onChange={e => setTemplateName(e.target.value)} className="h-9" />

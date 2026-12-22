@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { useTabContext } from '@/contexts/TabContext';
@@ -53,6 +54,10 @@ function coerceRowContext(v: string): RowContext {
   return (ROW_CONTEXTS as string[]).includes(v) ? (v as RowContext) : 'ship_summary';
 }
 
+// 선주와 템플릿은 더 이상 1:1로 묶이지 않는다(사용자 요청 2026-12-22 — 하나마린 청구서를
+// 보고 만든 초안이라도 KSS 템플릿에 배정될 수 있어야 함). 여기서 고르는 "선주"는 템플릿
+// 이름을 채우는 힌트 + "발행 후 바로 이 선주에게 배정"이라는 편의 기능일 뿐, 템플릿 자체에는
+// 선주 정보가 전혀 저장되지 않는다 — 실제 배정은 언제든 "템플릿 할당" 탭에서 다시 바꿀 수 있다.
 export default function InvoiceTemplateAiDraftPage() {
   const { t } = useTranslation('InvoiceTemplateAiDraftPage');
   const { toast } = useToast();
@@ -62,7 +67,8 @@ export default function InvoiceTemplateAiDraftPage() {
 
   const [step, setStep] = useState<Step>('upload');
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [ownerId, setOwnerId] = useState('');
+  const [referenceOwnerId, setReferenceOwnerId] = useState('');
+  const [assignAfterPublish, setAssignAfterPublish] = useState(true);
   const [templateName, setTemplateName] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [drafting, setDrafting] = useState(false);
@@ -88,7 +94,7 @@ export default function InvoiceTemplateAiDraftPage() {
   }
 
   const runDraft = async () => {
-    if (!file || !ownerId) return;
+    if (!file) return;
     setDrafting(true);
     setError(null);
     try {
@@ -145,13 +151,16 @@ export default function InvoiceTemplateAiDraftPage() {
     if (err) { toast({ title: err, variant: 'destructive' }); return; }
     setSaving(true);
     try {
-      const template = await invoiceTemplateService.createTemplate({ owner_id: ownerId, name: templateName, source: 'ai_draft' });
+      const template = await invoiceTemplateService.createTemplate({ name: templateName, source: 'ai_draft' });
       if (!template) throw new Error('템플릿 생성 실패');
       const ok = await invoiceTemplateService.saveTemplateStructure(template.id, toSectionInputs(sections));
       if (!ok) throw new Error('섹션/필드 저장 실패');
       if (publish) {
         const published = await invoiceTemplateService.publishTemplate(template.id);
         if (!published) throw new Error('발행 실패');
+        if (referenceOwnerId && assignAfterPublish) {
+          await invoiceTemplateService.assignTemplateToOwner(referenceOwnerId, template.id);
+        }
       }
       toast({ title: publish ? t('템플릿을 저장하고 발행했습니다.') : t('템플릿을 임시저장했습니다.') });
       finish();
@@ -171,12 +180,12 @@ export default function InvoiceTemplateAiDraftPage() {
 
       {step === 'upload' && (
         <Card>
-          <CardHeader className="pb-3"><CardTitle className="text-base">{t('선주와 청구서 샘플을 선택하세요')}</CardTitle></CardHeader>
+          <CardHeader className="pb-3"><CardTitle className="text-base">{t('청구서 샘플을 올리세요')}</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
-              <Label>{t('선주')}</Label>
-              <Select value={ownerId} onValueChange={v => {
-                setOwnerId(v);
+              <Label>{t('참고 선주 (선택)')}</Label>
+              <Select value={referenceOwnerId} onValueChange={v => {
+                setReferenceOwnerId(v);
                 const name = companies.find(c => c.id === v)?.name || '';
                 if (!templateName) setTemplateName(name ? `${name} 관리비 청구서` : '');
               }}>
@@ -185,6 +194,7 @@ export default function InvoiceTemplateAiDraftPage() {
                   {companies.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+              <p className="text-xs text-gray-400">{t('템플릿 이름 채우기/발행 후 자동 배정에만 쓰이고, 템플릿 자체에는 저장되지 않습니다.')}</p>
             </div>
             <div className="space-y-1.5">
               <Label>{t('템플릿 이름')}</Label>
@@ -205,7 +215,7 @@ export default function InvoiceTemplateAiDraftPage() {
             )}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={finish}>{t('취소')}</Button>
-              <Button onClick={runDraft} disabled={!file || !ownerId || drafting} className="gap-1.5">
+              <Button onClick={runDraft} disabled={!file || drafting} className="gap-1.5">
                 {drafting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                 {drafting ? t('AI가 분석 중입니다...') : t('AI로 초안 제안받기')}
               </Button>
@@ -217,6 +227,12 @@ export default function InvoiceTemplateAiDraftPage() {
       {step === 'review' && (
         <div className="space-y-4">
           <TemplateSectionsEditor sections={sections} onChange={setSections} availableFields={availableFields} unmappedNotes={unmappedNotes} />
+          {referenceOwnerId && (
+            <label className="flex items-center gap-2 text-sm text-gray-600">
+              <Checkbox checked={assignAfterPublish} onCheckedChange={v => setAssignAfterPublish(!!v)} />
+              {t('발행 시 {{owner}}에 바로 배정', { owner: companies.find(c => c.id === referenceOwnerId)?.name || '' })}
+            </label>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setStep('upload')} disabled={saving}>{t('다시 업로드')}</Button>
             <Button variant="outline" onClick={() => handleSave(false)} disabled={saving}>{t('임시저장')}</Button>

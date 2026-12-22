@@ -45,16 +45,28 @@ export interface FieldManifestEntry {
 }
 
 // DB 행 그대로의 형태(invoice_document_templates/sections/fields) — service/renderer가
-// 공유해서 쓴다.
+// 공유해서 쓴다. 템플릿은 특정 선주에 묶이지 않는 재사용 가능한 "양식"이다 — 어느 선주가
+// 어느 템플릿을 쓰는지는 InvoiceDocumentTemplateAssignment가 별도로 결정한다(사용자 요청
+// 2026-12-22 — "하나마린 청구서라 하더라도 KSS 템플릿으로 만들 수 있도록").
 export interface InvoiceDocumentTemplate {
   id: string;
-  owner_id: string | null;
   name: string;
   status: 'draft' | 'published';
   source: 'manual' | 'ai_draft';
   notes: string | null;
   created_by?: string | null;
   created_at: string;
+  updated_at: string;
+}
+
+// 선주 1명당 정확히 1행 — "지금 이 선주는 어떤 템플릿을 쓰는가"라는 단일 포인터다. 재배정하기
+// 전까지는 계속 같은 템플릿으로 고정된다(사용자 요청: "지속적으로 해당 템플릿으로 지정").
+export interface InvoiceDocumentTemplateAssignment {
+  id: string;
+  owner_id: string;
+  template_id: string;
+  assigned_by?: string | null;
+  assigned_at: string;
   updated_at: string;
 }
 
